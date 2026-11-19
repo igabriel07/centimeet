@@ -474,7 +474,7 @@ const el = {
     blocked: 'Ο/Η {{name}} αποκλείστηκε.',
     hintFriends: 'Κράτα πατημένο έναν φίλο για αναφορά ή αποκλεισμό.',
   },
-  messages: { title: 'Μηνύματα', empty: 'Καμία συνομιλία ακόμη.', placeholder: 'Γράψε μήνυμα…', send: 'Αποστολή' },
+  messages: { title: 'Μηνύματα', empty: 'Καμία συνομιλία ακόμη.', placeholder: 'Γράψε μήνυμα…', send: 'Αποστολή', me: 'Εγώ', location: '📍 Τοποθεσία', noMessages: 'Πείτε ένα γεια 👋', tab_direct: 'Συνομιλίες', tab_groups: 'Ομάδες', emptyGroups: 'Καμία ομάδα ακόμη. Πάτα + για νέα ομάδα — και οι έξοδοι με την παρέα εμφανίζονται εδώ.', newChat: 'Νέα συνομιλία', newGroup: 'Νέα ομάδα', groupName: 'Όνομα ομάδας (προαιρετικό)', pickTwo: 'Διάλεξε τουλάχιστον 2 φίλους', createGroup: 'Δημιουργία ομάδας ({{count}})', youCreated: 'Δημιούργησες την ομάδα', youCreatedNamed: 'Δημιούργησες την ομάδα «{{title}}»', editGroup: 'Επεξεργασία ομάδας', saveGroup: 'Αποθήκευση ({{count}} μέλη)', youRenamed: 'Άλλαξες το όνομα σε «{{title}}»', youRemovedName: 'Αφαίρεσες το όνομα της ομάδας', youAdded: 'Πρόσθεσες: {{names}}', youRemoved: 'Αφαίρεσες: {{names}}' },
   profile: {
     title: 'Προφίλ',
     signOut: 'Αποσύνδεση',
@@ -982,7 +982,7 @@ const en: typeof el = {
     blocked: '{{name}} has been blocked.',
     hintFriends: 'Long-press a friend to report or block.',
   },
-  messages: { title: 'Messages', empty: 'No conversations yet.', placeholder: 'Type a message…', send: 'Send' },
+  messages: { title: 'Messages', empty: 'No conversations yet.', placeholder: 'Type a message…', send: 'Send', me: 'You', location: '📍 Location', noMessages: 'Say hi 👋', tab_direct: 'Chats', tab_groups: 'Groups', emptyGroups: 'No groups yet. Tap + for a new group — outings with friends show up here too.', newChat: 'New chat', newGroup: 'New group', groupName: 'Group name (optional)', pickTwo: 'Pick at least 2 friends', createGroup: 'Create group ({{count}})', youCreated: 'You created the group', youCreatedNamed: 'You created the group “{{title}}”', editGroup: 'Edit group', saveGroup: 'Save ({{count}} members)', youRenamed: 'You renamed the group to “{{title}}”', youRemovedName: 'You removed the group name', youAdded: 'You added: {{names}}', youRemoved: 'You removed: {{names}}' },
   profile: {
     title: 'Profile',
     signOut: 'Sign out',
