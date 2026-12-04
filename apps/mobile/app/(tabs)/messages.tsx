@@ -11,9 +11,10 @@ import { chatTime, clip } from '@/lib/chatTime';
 import { convTitle, systemText, useConversations, type ConvRow } from '@/lib/conversations';
 import { activityTitle } from '@/lib/outings';
 import { supabase } from '@/lib/supabase';
+import { useOuting } from '@/store/outing';
 
-type ConvTab = 'direct' | 'groups';
-const CONV_TABS: ConvTab[] = ['direct', 'groups'];
+type ConvTab = 'direct' | 'groups' | 'outings';
+const CONV_TABS: ConvTab[] = ['direct', 'groups', 'outings'];
 
 const firstName = (name: string | null) => (name ?? '').trim().split(/\s+/)[0] ?? '';
 
@@ -26,6 +27,7 @@ export default function Messages() {
   const locale = i18n.language === 'en' ? 'en-US' : 'el-GR';
   const [tab, setTab] = useState<ConvTab>('direct');
   const [creating, setCreating] = useState(false);
+  const resetOuting = useOuting((s) => s.reset);
 
   const q = useConversations(me);
 
@@ -66,11 +68,12 @@ export default function Messages() {
     return r.kind === 'outing' || r.members.length > 1 ? clip(`${firstName(r.last_sender_name)}: ${body}`) : clip(body);
   }
 
-  // Ιδιωτικές συνομιλίες · Ομάδες (ομαδικές συνομιλίες + συνομιλίες εξόδων)
+  // Συνομιλίες (ιδιωτικές) · Ομάδες (ομαδικές με φίλους) · Έξοδοι (η συνομιλία κάθε εξόδου)
   const all = q.data ?? [];
   const byTab: Record<ConvTab, ConvRow[]> = {
     direct: all.filter((r) => r.kind === 'direct'),
-    groups: all.filter((r) => r.kind !== 'direct'),
+    groups: all.filter((r) => r.kind !== 'direct' && r.kind !== 'outing'),
+    outings: all.filter((r) => r.kind === 'outing'),
   };
   const unread = (k: ConvTab) => byTab[k].filter((r) => r.unread).length;
 
@@ -107,7 +110,7 @@ export default function Messages() {
         data={byTab[tab]}
         keyExtractor={(r) => r.conversation_id}
         ListEmptyComponent={
-          q.isLoading ? undefined : <Body muted style={{ padding: 20 }}>{t(tab === 'groups' ? 'messages.emptyGroups' : 'messages.empty')}</Body>
+          q.isLoading ? undefined : <Body muted style={{ padding: 20 }}>{t(tab === 'groups' ? 'messages.emptyGroups' : tab === 'outings' ? 'messages.emptyOutings' : 'messages.empty')}</Body>
         }
         renderItem={({ item }) => {
           const people = item.members.map((m) => ({ id: m.id, name: m.name, url: m.avatarUrl }));
@@ -153,11 +156,15 @@ export default function Messages() {
         }}
       />
 
-      {/* ➕ Νέα συνομιλία (Συνομιλίες) ή νέα ομάδα (Ομάδες) από τη λίστα φίλων */}
+      {/* ➕ Νέα συνομιλία (Συνομιλίες) · νέα ομάδα (Ομάδες) από τη λίστα φίλων · νέα έξοδος (Έξοδοι) */}
       <Pressable
-        onPress={() => setCreating(true)}
+        onPress={() => {
+          if (tab !== 'outings') return setCreating(true);
+          resetOuting();
+          router.push('/outing/new');
+        }}
         accessibilityRole="button"
-        accessibilityLabel={tab === 'groups' ? t('messages.newGroup') : t('messages.newChat')}
+        accessibilityLabel={tab === 'groups' ? t('messages.newGroup') : tab === 'outings' ? t('messages.newOuting') : t('messages.newChat')}
         style={({ pressed }) => [st.fab, { backgroundColor: c.primary, opacity: pressed ? 0.85 : 1 }]}
       >
         <Ionicons name={tab === 'groups' ? 'people' : 'add'} size={tab === 'groups' ? 22 : 30} color="#fff" />

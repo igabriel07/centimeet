@@ -176,6 +176,13 @@ export async function skipUnanswered(outingId: string): Promise<number> {
   return (data as number) ?? 0;
 }
 
+/** Πρόσκληση φίλων σε υπάρχουσα έξοδο (μόνο ο διοργανωτής, όσο δέχεται απαντήσεις) */
+export async function inviteToOuting(outingId: string, userIds: string[]): Promise<number> {
+  const { data, error } = await supabase.rpc('invite_to_outing', { p_outing: outingId, p_invitees: userIds });
+  if (error) throw error;
+  return (data as number) ?? 0;
+}
+
 export async function setRsvp(outingId: string, status: Exclude<RsvpStatus, 'invited'>) {
   const { error } = await supabase.rpc('set_rsvp', { p_outing: outingId, p_status: status });
   if (error) throw error;

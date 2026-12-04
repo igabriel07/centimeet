@@ -14,6 +14,8 @@ import { openInGoogleMaps } from '@/lib/parking';
 import { ratingText } from './FixedPlacePicker';
 import { OsmAttribution } from './OsmAttribution';
 import { AppText as Text, Button, useTheme } from './ui';
+import { VenueAddress } from './VenueAddress';
+import { useLocalized } from '@/lib/fullAddress';
 
 export type TripPlan = {
   mode?: string;
@@ -95,6 +97,7 @@ export function TransitChain({ steps }: { steps: Partial<TransitStep>[] }) {
 export function DecidedVenue({ venue, plan, title }: { venue: FixedVenue; plan?: TripPlan | null; title?: string }) {
   const { t } = useTranslation();
   const c = useTheme();
+  const loc = useLocalized();
   const summary = plan
     ? [
         plan.mode ? t(`mode.${plan.mode}`) : null,
@@ -114,8 +117,8 @@ export function DecidedVenue({ venue, plan, title }: { venue: FixedVenue; plan?:
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14 }}>
         <Ionicons name="location" size={26} color={c.primary} />
         <View style={{ flex: 1 }}>
-          <Text style={{ color: c.text, fontWeight: '700', fontSize: 17 }}>{venue.name}</Text>
-          {venue.address && venue.address !== venue.name ? <Text style={{ color: c.muted, fontSize: typeScale.small }}>{venue.address}</Text> : null}
+          <Text style={{ color: c.text, fontWeight: '700', fontSize: 17 }}>{loc(venue.name)}</Text>
+          <VenueAddress venue={venue} hideIf={venue.name} style={{ color: c.muted, fontSize: typeScale.small }} />
           {venue.rating != null ? (
             <Text style={{ color: c.warn, fontWeight: '700', fontSize: typeScale.small, marginTop: 2 }}>{ratingText(venue.rating, venue.ratingCount)}</Text>
           ) : null}

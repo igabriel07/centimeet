@@ -39,7 +39,8 @@ select test.throws(
 select test.throws(
   format($$select public.create_outing('coffee', 'athens', null, null, null, array[%L]::uuid[])$$, :'E'),
   '42501', 'δεν μπορείς να καλέσεις φίλο με αποκλεισμό');
-select test.throws($$select public.create_outing('coffee', 'athens')$$, '22023', 'χρειάζονται τουλάχιστον 2 άτομα');
+-- Έξοδος και μόνος σου (καλείς φίλους μετά): επιτρέπεται
+select test.ok((select public.create_outing('coffee', 'athens') is not null), 'έξοδος μόνο με τον διοργανωτή');
 select test.throws(
   $$select public.create_outing('coffee', 'athens', null, null, '{"lat":200,"lng":23,"mode":"walk"}')$$,
   '22023', 'άκυρες συντεταγμένες απορρίπτονται');

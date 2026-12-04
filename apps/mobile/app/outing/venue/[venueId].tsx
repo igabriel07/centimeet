@@ -1,4 +1,4 @@
-import type { ParticipantPlan, VenuePlanResponse } from '@centimeet/shared';
+import type { LatLng, ParticipantPlan, VenuePlanResponse } from '@centimeet/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Linking from 'expo-linking';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
@@ -7,12 +7,15 @@ import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Alert, ScrollView, View } from 'react-native';
 import { Body, Button, Card, Chip, H1, Label, Row, Screen, useTheme } from '@/components/ui';
 import { OsmAttribution, tilde } from '@/components/OsmAttribution';
+import { modeTimesText } from '@/components/ModeEstimates';
 import { TransitChain } from '@/components/VenueTrip';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { decideVenue, errorMessage, fetchParticipants, outingKeys } from '@/lib/outings';
+import { createOuting, decideVenue, errorMessage, fetchParticipants, outingKeys } from '@/lib/outings';
 import { shareVia } from '@/lib/share';
-import { toParticipants, useOuting } from '@/store/outing';
+import { toFixedSaveInput, toParticipants, useOuting } from '@/store/outing';
+import { VenueAddress } from '@/components/VenueAddress';
+import { fullAddressOf, useLocalized } from '@/lib/fullAddress';
 
 /**
  * Το μαγαζί που επέλεξε η παρέα: ονόματα όλων, και με πάτημα σε όνομα
@@ -23,6 +26,8 @@ import { toParticipants, useOuting } from '@/store/outing';
 export default function VenueScreen() {
   const { venueId } = useLocalSearchParams<{ venueId: string }>();
   const { t } = useTranslation();
+  const c = useTheme();
+  const loc = useLocalized();
   const o = useOuting();
   const qc = useQueryClient();
   const { session } = useAuth();
@@ -30,10 +35,11 @@ export default function VenueScreen() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [creating, setCreating] = useState(false);
   const whenLabel = o.departAt ? new Date(o.departAt).toLocaleString('el-GR', { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : undefined;
   const outingId = o.savedOutingId;
 
-  const participants = toParticipants(o.people);
+  const participants = toParticipants(o.people, o.anyMode);
   const q = useQuery({
     queryKey: ['venue-plan', venueId, o.departAt, participants],
     enabled: !!participants && !!venueId,
@@ -76,12 +82,48 @@ export default function VenueScreen() {
     }
   }
 
+  /** Νέα έξοδος με αυτό το μαγαζί («Διαλέγω εγώ το μέρος») → σελίδα εξόδου, όπου καλείς φίλους */
+  async function createHere() {
+    setCreating(true);
+    try {
+      const v = data.venue;
+      const meetAt = o.departAt && new Date(o.departAt).getTime() > Date.now() ? o.departAt : undefined;
+      const id = await createOuting({
+        activity: o.activity,
+        category: o.category,
+        city: o.city,
+        meetAt,
+        venue: { id: v.id, name: v.name, address: await fullAddressOf(v), location: v.location, rating: v.rating, ratingCount: v.ratingCount },
+        ...toFixedSaveInput(o.people),
+      });
+      qc.invalidateQueries({ queryKey: outingKeys.mine });
+      qc.invalidateQueries({ queryKey: outingKeys.history });
+      o.reset();
+      if (router.canDismiss()) router.dismissAll();
+      router.push(`/outing/${id}`);
+    } catch (e) {
+      Alert.alert(t('common.error'), errorMessage(e));
+    } finally {
+      setCreating(false);
+    }
+  }
+
   return (
     <Screen>
-      <Stack.Screen options={{ title: data.venue.name }} />
+      <Stack.Screen options={{ title: loc(data.venue.name) }} />
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
-        <H1>{data.venue.name}</H1>
-        {data.venue.address ? <Body muted>{data.venue.address}</Body> : null}
+        <H1>{loc(data.venue.name)}</H1>
+        <VenueAddress venue={data.venue} hideIf={data.venue.name} style={{ color: c.muted, fontSize: 15 }} />
+
+        {/* 📍 Βρήκες μαγαζί χωρίς αποθηκευμένη έξοδο → φτιάξε την έξοδο εδώ και κάλεσε φίλους μετά */}
+        {!outingId && me ? (
+          <Card style={{ marginTop: 16 }}>
+            <Button title={`📍 ${t('venue.createHere')}`} onPress={createHere} loading={creating} />
+            <Body muted style={{ marginTop: 8, fontSize: 13 }}>
+              {t('venue.createHereHint')}
+            </Body>
+          </Card>
+        ) : null}
 
         {/* 📨 Αποθηκευμένη έξοδος + διοργανωτής: αποστολή μέσα στην εφαρμογή */}
         {outingId && isOrganizer ? (
@@ -102,11 +144,14 @@ export default function VenueScreen() {
             inApp={inApp(p.participantId)}
             onToggle={() => setOpenId(openId === p.participantId ? null : p.participantId)}
             onShare={(ch) => shareVia(ch, data.venue, p, whenLabel)}
+            anyModeFrom={o.anyMode ? o.people.find((x) => x.id === p.participantId)?.origin : undefined}
+            venueAt={data.venue.location}
           />
         ))}
 
         {/* Κοινοποίηση εκτός εφαρμογής: μόνο για όσους δεν έχουν λογαριασμό (ή χωρίς αποθηκευμένη έξοδο) */}
-        {guests.length ? (
+        {/* (Μόνος σου χωρίς αποθηκευμένη έξοδο: δεν υπάρχει σε ποιον να σταλεί) */}
+        {guests.length && !(data.plans.length === 1 && !outingId) ? (
           <>
             <Label>{outingId ? t('decide.guestsShare') : t('venue.sendAll')}</Label>
             <Button
@@ -131,8 +176,13 @@ function PersonRow({
   inApp,
   onToggle,
   onShare,
+  anyModeFrom,
+  venueAt,
 }: {
   plan: ParticipantPlan;
+  /** «Χωρίς μέσο»: αφετηρία του ατόμου (για τις τρεις εκτιμήσεις) */
+  anyModeFrom?: LatLng;
+  venueAt?: LatLng;
   open: boolean;
   /** Έχει την εφαρμογή: το βλέπει εκεί, χωρίς Viber/Email */
   inApp: boolean;
@@ -145,10 +195,14 @@ function PersonRow({
     <Card onPress={onToggle}>
       <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
         <Body style={{ fontWeight: '700', fontSize: 17 }}>{plan.name}</Body>
-        <Body style={{ fontWeight: '700' }}>
-          {t(`mode.${plan.mode}`)} · {t('venue.duration', { min: `${tilde(plan.estimated)}${plan.durationMin}` })}
-        </Body>
+        {anyModeFrom ? null : (
+          <Body style={{ fontWeight: '700' }}>
+            {t(`mode.${plan.mode}`)} · {t('venue.duration', { min: `${tilde(plan.estimated)}${plan.durationMin}` })}
+          </Body>
+        )}
       </Row>
+      {/* «Με τι πάμε;» κλειστό: εκτίμηση για αυτοκίνητο / ΜΜΜ / πόδια */}
+      {anyModeFrom && venueAt ? <Body style={{ marginTop: 4 }}>{modeTimesText(anyModeFrom, venueAt)}</Body> : null}
 
       {open ? (
         <View style={{ marginTop: 12, gap: 6 }}>
@@ -196,7 +250,8 @@ function PersonRow({
             )}
           </View>
         </View>
-      ) : (
+      ) : anyModeFrom ? null : (
+        // (Χωρίς μέσο: το κόστος θα ήταν μόνο για ΜΜΜ — δεν το δείχνουμε)
         <Body muted style={{ marginTop: 4, color: c.muted }}>
           {plan.costEur.toFixed(2)}€{plan.parking?.length ? ' · 🅿️' : ''}
           {inApp ? ' · 📱' : ''}

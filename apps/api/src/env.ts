@@ -16,13 +16,15 @@ const EnvSchema = z.object({
   /**
    * Χρόνοι διαδρομών: auto = osrm (δωρεάν) αν δεν υπάρχει GOOGLE_MAPS_API_KEY, αλλιώς google.
    * osrm: αυτοκίνητο/πόδια/ποδήλατο από OSRM — οι συγκοινωνίες από Google (αν υπάρχει κλειδί) ή εκτίμηση.
+   * estimate: μόνο εκτίμηση από την απόσταση («~»), χωρίς καμία εξωτερική υπηρεσία (v1.0: €0).
    */
-  ROUTING_PROVIDER: z.enum(['auto', 'google', 'osrm', 'mock']).default('auto'),
+  ROUTING_PROVIDER: z.enum(['auto', 'google', 'osrm', 'estimate', 'mock']).default('auto'),
   /**
    * Μαγαζιά: auto = osm (δωρεάν) αν δεν υπάρχει κλειδί, αλλιώς google.
    * hybrid = μαγαζιά OSM + μία κλήση Google Nearby Search για βαθμολογίες (ίδιο κόστος με google).
    */
-  VENUES_PROVIDER: z.enum(['auto', 'google', 'osm', 'hybrid', 'mock']).default('auto'),
+  /** db = ο δικός μας πίνακας osm_places στο Supabase (v1.0: €0, χωρίς Overpass/Google) */
+  VENUES_PROVIDER: z.enum(['auto', 'google', 'osm', 'hybrid', 'db', 'mock']).default('auto'),
   /** OSRM με ένα path ανά προφίλ: {OSRM_URL}/routed-car, /routed-foot, /routed-bike */
   OSRM_URL: z.string().default('https://routing.openstreetmap.de'),
   OVERPASS_URL: z.string().default('https://overpass-api.de/api/interpreter'),
@@ -47,6 +49,11 @@ const EnvSchema = z.object({
   /** Service role / secret key του Supabase — ΜΟΝΟ στο backend (μετρητές χρήσης) */
   SUPABASE_SERVICE_ROLE_KEY: z.string().default(''),
   /** Πίσω από proxy (Cloud Run): η IP του χρήστη από το X-Forwarded-For */
+  /**
+   * Από ποιους ιστότοπους (browser) επιτρέπονται κλήσεις: λίστα με κόμμα, π.χ. https://igabriel07.github.io
+   * Κενό = όλοι (μόνο για ανάπτυξη). Οι εφαρμογές κινητού δεν στέλνουν Origin — δεν επηρεάζονται.
+   */
+  CORS_ORIGINS: z.string().default(''),
   TRUST_PROXY: z
     .string()
     .default('false')
@@ -77,6 +84,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
         '(ή ALLOW_MEMORY_USAGE_STORE=true μόνο για τοπική δοκιμή).',
     );
   }
+  if (venues === 'db' && !(env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY)) {
+    throw new Error('VENUES_PROVIDER=db χρειάζεται SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (πίνακας osm_places)');
+  }
   if (env.NODE_ENV === 'production' && !env.REQUIRE_AUTH) {
     throw new Error('Στην παραγωγή απαιτείται REQUIRE_AUTH=true (αλλιώς οποιοσδήποτε καλεί το API με δικό σας κόστος).');
   }
@@ -86,8 +96,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   return env;
 }
 
-export type RoutingChoice = 'google' | 'osrm' | 'mock';
-export type VenuesChoice = 'google' | 'osm' | 'hybrid' | 'mock';
+export type RoutingChoice = 'google' | 'osrm' | 'estimate' | 'mock';
+export type VenuesChoice = 'google' | 'osm' | 'hybrid' | 'db' | 'mock';
 
 /** Ποιος δίνει τους χρόνους (USE_MOCK_PROVIDERS=true → πάντα mock) */
 export function routingProvider(env: Pick<Env, 'USE_MOCK_PROVIDERS' | 'ROUTING_PROVIDER' | 'GOOGLE_MAPS_API_KEY'>): RoutingChoice {

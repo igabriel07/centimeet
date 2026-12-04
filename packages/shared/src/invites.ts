@@ -5,7 +5,13 @@
  */
 import { z } from 'zod';
 
-export const InviteProfileSchema = z.object({ id: z.string(), username: z.string(), display_name: z.string() });
+export const InviteProfileSchema = z.object({
+  id: z.string(),
+  username: z.string(),
+  display_name: z.string(),
+  /** Φωτογραφία προφίλ (αν υπάρχει) */
+  avatar_url: z.string().nullable().optional(),
+});
 export type InviteProfile = z.infer<typeof InviteProfileSchema>;
 
 /** Γραμμή από my_groups() */

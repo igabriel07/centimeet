@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ColorValue } from 'react-native';
+import { AppHeader } from '@/components/AppHeader';
 import { useTheme } from '@/components/ui';
 import { fonts } from '@/theme';
 
@@ -19,10 +20,8 @@ export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
-        headerStyle: { backgroundColor: c.bg },
-        headerTintColor: c.text,
-        headerTitleStyle: { fontFamily: fonts.semibold },
-        headerShadowVisible: false,
+        // Κοινή πάνω μπάρα: λογότυπο + CentiMeet αριστερά, προφίλ (μενού λογαριασμού) δεξιά
+        header: () => <AppHeader />,
         tabBarStyle: { backgroundColor: c.card, borderTopColor: c.border },
         tabBarLabelStyle: { fontFamily: fonts.medium },
         tabBarActiveTintColor: c.primary,
@@ -30,12 +29,9 @@ export default function TabsLayout() {
         sceneStyle: { backgroundColor: c.bg },
       }}
     >
-      <Tabs.Screen name="index" options={{ headerShown: false, title: t('tabs.outings'), tabBarIcon: icon('location-outline', 'location') }} />
+      <Tabs.Screen name="index" options={{ title: t('tabs.outings'), tabBarIcon: icon('location-outline', 'location') }} />
       <Tabs.Screen name="messages" options={{ title: t('tabs.messages'), tabBarIcon: icon('chatbubbles-outline', 'chatbubbles') }} />
       <Tabs.Screen name="friends" options={{ title: t('tabs.friends'), tabBarIcon: icon('people-outline', 'people') }} />
-      {/* Όχι στην κάτω μπάρα: ανοίγει από το εικονίδιο προφίλ (πάνω δεξιά) και το μενού ☰.
-          (Όχι href: null — έτσι η διαδρομή /profile σταματά να ανοίγει.) */}
-      <Tabs.Screen name="profile" options={{ title: t('tabs.profile'), tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
     </Tabs>
   );
 }

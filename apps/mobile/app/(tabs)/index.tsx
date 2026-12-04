@@ -3,17 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AppText as Text, Body, Screen, useTheme } from '@/components/ui';
 import { CategoryPicker } from '@/components/CategoryPicker';
 import { HomeInvites } from '@/components/HomeInvites';
 import { ParkingSection } from '@/components/Parking';
-import { HamburgerButton, SideMenu, type MenuItem } from '@/components/SideMenu';
-import { APP_INFO } from '@/legal/content';
 import { useAuth } from '@/lib/auth';
 import { useInviteRefresh } from '@/lib/push';
-import { useSignOut } from '@/lib/useSignOut';
 import { ACTIVITY_EMOJI, fetchMyOutings, fetchSavedOutings, outingKeys } from '@/lib/outings';
 import { useOuting } from '@/store/outing';
 
@@ -40,34 +36,11 @@ export default function OutingsHome() {
     }, [me, refetch]),
   );
 
-  const insets = useSafeAreaInsets();
-  const signOut = useSignOut();
-  const [menu, setMenu] = useState<'left' | 'right' | null>(null);
-
-  /** ☰ αριστερά: πλοήγηση */
-  const leftItems: MenuItem[] = [
-    { icon: 'location-outline', label: t('tabs.outings'), onPress: () => {}, active: true },
-    { icon: 'chatbubbles-outline', label: t('tabs.messages'), onPress: () => router.navigate('/(tabs)/messages') },
-    { icon: 'people-outline', label: t('tabs.friends'), onPress: () => router.navigate('/(tabs)/friends') },
-    { icon: 'time-outline', label: t('menu.history'), onPress: () => router.push('/history') },
-    { icon: 'star-outline', label: t('saved.title'), onPress: () => router.push('/places') },
-    { icon: 'person-circle-outline', label: t('tabs.profile'), onPress: () => router.navigate('/(tabs)/profile') },
-  ];
-  /** Εικονίδιο προφίλ δεξιά: λογαριασμός, ενέργειες & πληροφορίες */
-  const rightItems: MenuItem[] = [
-    { icon: 'person-circle-outline', label: t('tabs.profile'), onPress: () => router.navigate('/(tabs)/profile') },
-    { icon: 'add-circle-outline', label: t('wizard.newOuting'), onPress: () => start() },
-    { icon: 'star-outline', label: t('saved.title'), onPress: () => router.push('/places') },
-    { icon: 'document-text-outline', label: t('profile.terms'), onPress: () => router.push({ pathname: '/legal/[doc]', params: { doc: 'terms' } }) },
-    { icon: 'shield-checkmark-outline', label: t('profile.privacy'), onPress: () => router.push({ pathname: '/legal/[doc]', params: { doc: 'privacy' } }) },
-    { icon: 'mail-outline', label: t('menu.contact'), onPress: () => Linking.openURL(`mailto:${APP_INFO.contactEmail}`).catch(() => {}) },
-    { icon: 'log-out-outline', label: t('profile.signOut'), onPress: signOut, danger: true },
-  ];
-
   const start = (a?: Activity, category?: ActivityCategory) => {
     reset();
     if (a) setActivity(a, category);
-    router.push('/outing/new');
+    // Διάλεξε ήδη δραστηριότητα στην αρχική → στη Νέα συνάντηση το «Πού πάμε;» ξεκινά κλειστό
+    router.push(a ? { pathname: '/outing/new', params: { from: 'home' } } : '/outing/new');
   };
 
   /** Πάτημα σε δραστηριότητα: με κατηγορίες → pop-up επιλογής, αλλιώς (π.χ. «Σημείο») κατευθείαν */
@@ -77,15 +50,7 @@ export default function OutingsHome() {
 
   return (
     <Screen>
-      {/* Πάνω μπάρα: ☰ αριστερά, προφίλ δεξιά */}
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingTop: insets.top + 8, paddingHorizontal: 12 }}>
-        <HamburgerButton onPress={() => setMenu('left')} />
-        <HamburgerButton onPress={() => setMenu('right')} label={t('tabs.profile')} icon="person-circle-outline" />
-      </View>
-      <SideMenu side="left" visible={menu === 'left'} onClose={() => setMenu(null)} title={t('menu.navigation')} items={leftItems} />
-      <SideMenu side="right" visible={menu === 'right'} onClose={() => setMenu(null)} title={t('tabs.profile')} items={rightItems} />
-
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingTop: 8 }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingTop: 16 }}>
         {/* «Πού πάμε;» σε μία μικρή σειρά — περισσότερος χώρος για «Οι έξοδοί μου» */}
         <Body style={{ fontWeight: '700', fontSize: 17 }}>{t('wizard.whatFor')}</Body>
         <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>

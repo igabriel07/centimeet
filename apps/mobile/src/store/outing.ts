@@ -14,6 +14,7 @@ import type {
   VenuePlanResponse,
 } from '@centimeet/shared';
 import { create } from 'zustand';
+import { useSettings } from '@/lib/settings';
 
 export type DraftPerson = {
   id: string;
@@ -43,6 +44,9 @@ type OutingDraft = {
   plan?: VenuePlanResponse;
   /** Αν τα δεδομένα προέρχονται από αποθηκευμένη έξοδο */
   savedOutingId?: string;
+  /** «Με τι πάμε;» κλειστό: χωρίς μέσο ανά άτομο — βγαίνουν εκτιμώμενοι χρόνοι για αυτοκίνητο, ΜΜΜ, πόδια */
+  anyMode: boolean;
+  setAnyMode: (v: boolean) => void;
   setCity: (c: CityId) => void;
   /** Αλλάζει δραστηριότητα· η κατηγορία μένει μόνο αν ανήκει στη νέα δραστηριότητα */
   setActivity: (a: Activity, category?: ActivityCategory) => void;
@@ -79,17 +83,21 @@ const newId = () => `p${Date.now().toString(36)}${seq++}`;
 /** Κενή κάρτα που δεν έχει αγγιχτεί ακόμη */
 const isBlank = (p: DraftPerson) => !p.name.trim() && !p.origin && !p.mode && !p.userId && !p.isMe;
 
+/** Νέα έξοδος: πόλη & μέσο από τις Ρυθμίσεις */
 const initial = () => ({
-  city: 'athens' as CityId,
+  city: useSettings.getState().defaultCity as CityId,
   activity: 'coffee' as Activity,
   category: undefined as ActivityCategory | undefined,
   departAt: undefined,
   // Μόνο «Εγώ»· οι υπόλοιποι προστίθενται με «Πρόσθεσε άτομο» / πρόσκληση φίλων
-  people: [{ id: newId(), name: '', isMe: true }] as DraftPerson[],
+  people: [{ id: newId(), name: '', isMe: true, mode: useSettings.getState().defaultMode ?? undefined }] as DraftPerson[],
   invitedGroups: [] as FriendGroup[],
   suggestions: undefined,
   plan: undefined,
   savedOutingId: undefined,
+  // «Με τι έρχεται;» κλειστό από προεπιλογή (εκτιμώμενοι χρόνοι 🚗/🚌/🚶)·
+  // ανοιχτό μόνο αν ο χρήστης όρισε προεπιλεγμένο μέσο στις Ρυθμίσεις
+  anyMode: !useSettings.getState().defaultMode,
 });
 
 export const useOuting = create<OutingDraft>((set) => ({
@@ -143,27 +151,35 @@ export const useOuting = create<OutingDraft>((set) => ({
         : {},
     ),
   setPlan: (plan) => set({ plan }),
-  loadSaved: ({ outingId, ...rest }) => set({ category: undefined, invitedGroups: [], ...rest, savedOutingId: outingId, plan: undefined }),
+  setAnyMode: (anyMode) => set({ anyMode }),
+  loadSaved: ({ outingId, ...rest }) => set({ category: undefined, invitedGroups: [], ...rest, savedOutingId: outingId, plan: undefined, anyMode: false }),
   reset: () => set(initial()),
 }));
 
+/**
+ * «Χωρίς μέσο»: για την κατάταξη των μαγαζιών μετράμε με ΜΜΜ (μέση λύση ανάμεσα σε αυτοκίνητο και πόδια)·
+ * στην οθόνη φαίνονται και οι τρεις εκτιμήσεις (βλ. ModeEstimates).
+ */
+export const ANY_MODE_BASE: TransportMode = 'transit';
+export const ANY_MODE_SHOWN: TransportMode[] = ['car', 'transit', 'walk'];
+
 /** Μετατρέπει το πρόχειρο σε participants για το API (μόνο αν είναι πλήρες) */
-export function toParticipants(people: DraftPerson[]) {
-  const ready = people.every((p) => p.origin && p.mode);
+export function toParticipants(people: DraftPerson[], anyMode = false) {
+  const ready = people.every((p) => p.origin && (anyMode || p.mode));
   if (!ready) return null;
   return people.map((p, i) => ({
     id: p.id,
     name: p.name.trim() || (p.isMe ? 'Εγώ' : `Άτομο ${i + 1}`),
     origin: p.origin!,
-    mode: p.mode!,
+    mode: anyMode ? ANY_MODE_BASE : p.mode!,
   }));
 }
 
-const toOrigin = (p: DraftPerson): OriginInput => ({
+const toOrigin = (p: DraftPerson, anyMode = false): OriginInput => ({
   lat: p.origin!.lat,
   lng: p.origin!.lng,
   label: p.originPlace?.name,
-  mode: p.mode!,
+  mode: anyMode ? ANY_MODE_BASE : p.mode!,
 });
 
 /**
@@ -179,17 +195,17 @@ export function toFixedSaveInput(people: DraftPerson[]) {
   };
 }
 
-export function toSaveInput(people: DraftPerson[]):
+export function toSaveInput(people: DraftPerson[], anyMode = false):
   | { ok: true; me: OriginInput; invitees: string[]; guests: (OriginInput & { name: string })[] }
   | { ok: false; error: 'needMe' | 'incomplete' } {
   const me = people.find((p) => p.isMe);
   if (!me) return { ok: false, error: 'needMe' };
   const guests = people.filter((p) => !p.isMe && !p.userId && !isBlank(p));
-  if (![me, ...guests].every((p) => p.origin && p.mode)) return { ok: false, error: 'incomplete' };
+  if (![me, ...guests].every((p) => p.origin && (anyMode || p.mode))) return { ok: false, error: 'incomplete' };
   return {
     ok: true,
-    me: toOrigin(me),
+    me: toOrigin(me, anyMode),
     invitees: people.flatMap((p) => (p.userId && !p.isMe ? [p.userId] : [])),
-    guests: guests.map((p) => ({ ...toOrigin(p), name: p.name.trim() || `Άτομο ${people.indexOf(p) + 1}` })),
+    guests: guests.map((p) => ({ ...toOrigin(p, anyMode), name: p.name.trim() || `Άτομο ${people.indexOf(p) + 1}` })),
   };
 }

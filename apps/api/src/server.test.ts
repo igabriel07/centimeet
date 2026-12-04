@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AreaVenuesResponse, SuggestionsResponse, VenuePlanResponse } from '@centimeet/shared';
+import { POPULAR_MAX } from '@centimeet/shared';
 import { loadEnv } from './env';
 import { buildServer } from './server';
 import { GoogleProvider, MATRIX_MAX_ELEMENTS, mergeWalkSteps } from './providers/google';
 import { MemoryCache } from './lib/cache';
 import { mergeParking } from './providers/osm';
-import { PhotonGeocoder } from './providers/photon';
+import { areaName, PhotonGeocoder, photonKind } from './providers/photon';
 
 // Σταθερή «τώρα» (Παρασκευή 20:00 ώρα Ελλάδας): τα tests χωρίς ώρα συνάντησης δεν πρέπει
 // να αποτυγχάνουν όταν τρέχουν νύχτα (τα μαγαζιά «κλειστά» → καμία πρόταση).
@@ -52,6 +53,18 @@ describe('API (mock providers)', () => {
     // ταξινόμηση κατά score
     const scores = body.primary.map((s) => s.score);
     expect([...scores].sort((a, b) => b - a)).toEqual(scores);
+  });
+
+  it('POST /v1/suggestions: και με ένα άτομο («βρες μου μαγαζί» — καλεί φίλους μετά)', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/suggestions',
+      payload: { city: 'athens', activity: 'coffee', participants: participants.slice(0, 1) },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json<SuggestionsResponse>();
+    expect(body.primary.length).toBeGreaterThan(0);
+    for (const s of body.primary) expect(s.travel).toHaveLength(1);
   });
 
   it('POST /v1/area-venues: «Δες μαγαζιά εδώ» για εναλλακτική περιοχή', async () => {
@@ -276,12 +289,62 @@ describe('δημοφιλή μαγαζιά («Διαλέγω εγώ το μέρο
     expect(res.statusCode).toBe(200);
     const { venues } = res.json();
     expect(venues.length).toBeGreaterThan(0);
-    expect(venues.length).toBeLessThanOrEqual(10);
+    expect(venues.length).toBeLessThanOrEqual(POPULAR_MAX);
   });
 
   it('απορρίπτει κατηγορία άλλης δραστηριότητας', async () => {
     const res = await app.inject({ method: 'GET', url: '/v1/places/popular?city=athens&activity=coffee&category=pizza' });
     expect(res.statusCode).toBe(400);
+  });
+});
+
+describe('GET /v1/places/nearby', () => {
+  const app = buildServer(env);
+
+  it('μαγαζιά της κατηγορίας γύρω από ένα σημείο', async () => {
+    const res = await app.inject({ method: 'GET', url: '/v1/places/nearby?city=athens&activity=coffee&lat=37.9755&lng=23.7348' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().venues.length).toBeGreaterThan(0);
+  });
+
+  it('εκτός περιοχής → 422 · χωρίς συντεταγμένες → 400', async () => {
+    expect((await app.inject({ method: 'GET', url: '/v1/places/nearby?city=athens&activity=coffee&lat=40.64&lng=22.94' })).statusCode).toBe(422);
+    expect((await app.inject({ method: 'GET', url: '/v1/places/nearby?city=athens&activity=coffee' })).statusCode).toBe(400);
+  });
+});
+
+describe('Accept-Language: en', () => {
+  const app = buildServer(env);
+  it('μαγαζιά με λατινικούς χαρακτήρες', async () => {
+    const el = (await app.inject({ method: 'GET', url: '/v1/places/nearby?city=athens&activity=coffee&lat=37.9755&lng=23.7348' })).json();
+    const en = (
+      await app.inject({ method: 'GET', url: '/v1/places/nearby?city=athens&activity=coffee&lat=37.9755&lng=23.7348', headers: { 'accept-language': 'en' } })
+    ).json();
+    expect(en.venues.length).toBe(el.venues.length);
+    expect(JSON.stringify(en.venues.map((v: { name: string; address?: string }) => [v.name, v.address]))).not.toMatch(/[Ͱ-Ͽ]/);
+    // η cache δεν πειράχτηκε
+    const again = (await app.inject({ method: 'GET', url: '/v1/places/nearby?city=athens&activity=coffee&lat=37.9755&lng=23.7348' })).json();
+    expect(again).toEqual(el);
+  });
+});
+
+describe('areaName', () => {
+  it('γειτονιά ναι, διοικητική ονομασία όχι', () => {
+    expect(areaName({ locality: 'Κολωνάκι', district: '1η Κοινότητα Αθηνών' })).toBe('Κολωνάκι');
+    expect(areaName({ district: '1η Κοινότητα Αθηνών' })).toBeUndefined();
+    expect(areaName({ district: 'Δήμος Αθηναίων' })).toBeUndefined();
+    expect(areaName({ district: 'Παγκράτι' })).toBe('Παγκράτι');
+  });
+});
+
+describe('photonKind', () => {
+  it('περιοχή / διεύθυνση / μέρος', () => {
+    expect(photonKind({ osm_key: 'place', osm_value: 'suburb', type: 'district' })).toBe('area');
+    expect(photonKind({ osm_key: 'place', osm_value: 'city', type: 'city' })).toBe('area');
+    expect(photonKind({ osm_key: 'highway', osm_value: 'residential', type: 'street' })).toBe('address');
+    expect(photonKind({ osm_key: 'place', osm_value: 'house', type: 'house' })).toBe('address');
+    expect(photonKind({ osm_key: 'amenity', osm_value: 'cafe', type: 'house' })).toBe('place');
+    expect(photonKind({ osm_key: 'amenity', osm_value: 'cafe' })).toBe('place');
   });
 });
 
@@ -347,5 +410,22 @@ describe('mergeParking', () => {
     expect(merged).toHaveLength(1);
     expect(merged[0]!.name).toBe('Parking Α');
     expect(merged[0]!.kind).toBe('private');
+  });
+});
+
+describe('ασφάλεια HTTP (v1.0)', () => {
+  it('headers ασφαλείας σε κάθε απάντηση', async () => {
+    const app = buildServer(loadEnv({ USE_MOCK_PROVIDERS: 'true' } as NodeJS.ProcessEnv));
+    const res = await app.inject({ method: 'GET', url: '/health' });
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('DENY');
+  });
+  it('CORS: μόνο οι επιτρεπόμενοι ιστότοποι', async () => {
+    const app = buildServer(loadEnv({ USE_MOCK_PROVIDERS: 'true', CORS_ORIGINS: 'https://igabriel07.github.io/' } as NodeJS.ProcessEnv));
+    const ok = await app.inject({ method: 'GET', url: '/health', headers: { origin: 'https://igabriel07.github.io' } });
+    expect(ok.headers['access-control-allow-origin']).toBe('https://igabriel07.github.io');
+    const bad = await app.inject({ method: 'GET', url: '/health', headers: { origin: 'https://evil.example' } });
+    expect(bad.headers['access-control-allow-origin']).toBeUndefined();
   });
 });

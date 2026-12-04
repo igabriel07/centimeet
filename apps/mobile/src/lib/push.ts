@@ -35,7 +35,7 @@ export async function registerForPush(): Promise<string | null> {
     if (Constants.executionEnvironment === 'storeClient') return null;
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync('default', {
-        name: 'Έξοδοι & μηνύματα',
+        name: 'Συναντήσεις & μηνύματα',
         importance: Notifications.AndroidImportance.HIGH,
       });
     }

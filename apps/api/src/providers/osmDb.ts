@@ -1,0 +1,141 @@
+/**
+ * VENUES_PROVIDER=db — μαγαζιά & parking από τον ΔΙΚΟ ΜΑΣ πίνακα osm_places στο Supabase
+ * (γεμίζει μηνιαία από το scripts/import-osm-places.ts). €0, χωρίς Google, χωρίς δημόσιο Overpass.
+ * Διευθύνσεις (αφετηρίες) από τον geocoder (Photon). Δεδομένα © OpenStreetMap contributors (Venue.fromOsm).
+ */
+import { coreCityLabel, joinAddress, walkMinutes, type ActivityCategory, type LatLng, type ParkingOption, type Venue, type VenueActivity } from '@centimeet/shared';
+import { cached, geoKey, type Cache } from '../lib/cache';
+import { ACTIVITY_OSM, CATEGORY_OSM } from './categories';
+import { matchesAny } from './osmFilter';
+import type { Geocoder, PlacesProvider } from './types';
+
+export type PlaceRow = {
+  id: string;
+  name: string | null;
+  lat: number;
+  lng: number;
+  tags: Record<string, string>;
+  richness: number;
+  distance_m?: number;
+};
+
+/** Γραμμή του πίνακα → Venue (μόνο με όνομα) */
+export function rowToVenue(r: PlaceRow): Venue | null {
+  const t = r.tags ?? {};
+  const name = t['name:el'] ?? r.name ?? t.name;
+  if (!name) return null;
+  const street = [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
+  // «Οδός αρ., Περιοχή, Πόλη ΤΚ» — όσα υπάρχουν στο OSM (τα υπόλοιπα τα συμπληρώνει η εφαρμογή με reverse geocoding)
+  const address = joinAddress({ street: street || undefined, area: t['addr:suburb'], city: t['addr:city'] ?? (t['addr:postcode'] ? coreCityLabel({ lat: r.lat, lng: r.lng }) : undefined), postcode: t['addr:postcode'] });
+  const nameEn = t['name:en'] && t['name:en'] !== name ? t['name:en'] : undefined;
+  return {
+    id: r.id,
+    name,
+    ...(nameEn ? { nameEn } : {}),
+    location: { lat: r.lat, lng: r.lng },
+    address: address || undefined,
+    phone: t.phone ?? t['contact:phone'],
+    source: 'osm',
+    fromOsm: true,
+  };
+}
+
+function parkingKind(t: Record<string, string>): ParkingOption['kind'] {
+  if (t.parking === 'street_side' || t.parking === 'lane' || t.parking === 'on_street') return 'street';
+  if (t.fee === 'yes' || t.operator) return 'private';
+  if (t.fee === 'no' || t.access === 'yes') return 'public';
+  return 'unknown';
+}
+
+function parkingLabel(t: Record<string, string>): string {
+  if (t.parking === 'underground') return 'Υπόγειο parking';
+  if (t.parking === 'multi-storey') return 'Πολυώροφο parking';
+  if (t.parking === 'street_side' || t.parking === 'lane') return 'Θέσεις στον δρόμο';
+  return 'Parking';
+}
+
+export class DbPlaces implements PlacesProvider {
+  constructor(
+    private url: string,
+    private serviceKey: string,
+    private cache: Cache,
+    private geocoder: Geocoder,
+    private fetchImpl: typeof fetch = fetch,
+  ) {}
+
+  private async rpc<T>(fn: string, body: unknown): Promise<T> {
+    const res = await this.fetchImpl(`${this.url}/rest/v1/rpc/${fn}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: this.serviceKey,
+        ...(this.serviceKey.startsWith('eyJ') ? { Authorization: `Bearer ${this.serviceKey}` } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`places db ${res.status}`);
+    return (await res.json()) as T;
+  }
+
+  /** Όλα τα μέρη ενός είδους στην ακτίνα (cache 1 ώρα ανά ~100 m) */
+  private near(center: LatLng, radiusM: number, kind: 'venue' | 'parking'): Promise<PlaceRow[]> {
+    const key = `db:${kind}:${geoKey(center.lat, center.lng)}:${radiusM}`;
+    return cached(this.cache, key, 60 * 60, () =>
+      this.rpc<PlaceRow[]>('places_near', { p_lat: center.lat, p_lng: center.lng, p_radius_m: Math.round(radiusM), p_kind: kind }),
+    );
+  }
+
+  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: ActivityCategory): Promise<Venue[]> {
+    const rows = await this.near(center, radiusM, 'venue');
+    const pick = (filters: string[]) =>
+      rows
+        .filter((r) => matchesAny(r.tags ?? {}, filters))
+        // Χωρίς βαθμολογίες: πρώτα όσα έχουν ωράριο / website / τηλέφωνο, μετά τα πιο κοντινά
+        .sort((a, b) => b.richness - a.richness || (a.distance_m ?? 0) - (b.distance_m ?? 0))
+        .map(rowToVenue)
+        .filter((v): v is Venue => v !== null);
+    // Οι ετικέτες cuisine κ.λπ. λείπουν συχνά → αν η κατηγορία δεν βρει τίποτα, όλη η δραστηριότητα
+    let venues = category ? pick(CATEGORY_OSM[category]) : [];
+    if (!venues.length) venues = pick(ACTIVITY_OSM[activity]);
+    venues = venues.slice(0, max);
+    await Promise.all(venues.map((v) => this.cache.set(`venue:${v.id}`, v, 24 * 60 * 60)));
+    return venues;
+  }
+
+  async getVenue(placeId: string): Promise<Venue | null> {
+    if (!/^osm:(node|way|relation)\/\d+$/.test(placeId)) return null;
+    const hit = await this.cache.get<Venue>(`venue:${placeId}`);
+    if (hit) return hit;
+    const rows = await this.rpc<PlaceRow[]>('place_by_id', { p_id: placeId }).catch(() => []);
+    return rows[0] ? rowToVenue(rows[0]) : null;
+  }
+
+  async searchParking(center: LatLng, radiusM: number): Promise<ParkingOption[]> {
+    const rows = await this.near(center, radiusM, 'parking').catch(() => []);
+    return rows
+      .filter((r) => r.tags?.access !== 'private' && r.tags?.access !== 'customers')
+      // Τα 5 πιο κοντινά (η βάση τα δίνει ήδη κατά απόσταση)
+      .slice(0, 5)
+      .map((r) => {
+        const loc = { lat: r.lat, lng: r.lng };
+        return {
+          id: r.id,
+          name: r.name ?? parkingLabel(r.tags ?? {}),
+          location: loc,
+          walkMin: walkMinutes(center, loc),
+          kind: parkingKind(r.tags ?? {}),
+          source: 'osm' as const,
+        };
+      });
+  }
+
+  autocomplete(input: string, bias: LatLng, sessionToken?: string) {
+    return this.geocoder.autocomplete(input, bias, sessionToken);
+  }
+  resolvePlace(placeId: string, sessionToken?: string) {
+    return this.geocoder.resolvePlace(placeId, sessionToken);
+  }
+  reverse(location: LatLng) {
+    return this.geocoder.reverse(location);
+  }
+}

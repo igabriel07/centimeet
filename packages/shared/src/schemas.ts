@@ -26,7 +26,8 @@ const SuggestRequestBase = z.object({
   category: z.enum(ALL_CATEGORIES as [ActivityCategory, ...ActivityCategory[]]).optional(),
   /** ISO ώρα ΣΥΝΑΝΤΗΣΗΣ (άφιξης στο μαγαζί) – προαιρετική. Χωρίς αυτή = «τώρα». */
   departAt: z.iso.datetime({ offset: true }).optional(),
-  participants: z.array(ParticipantSchema).min(2).max(MAX_PARTICIPANTS),
+  /** 1 = μόνος σου («βρες μου μαγαζί»): οι προτάσεις είναι γύρω από την αφετηρία σου */
+  participants: z.array(ParticipantSchema).min(1).max(MAX_PARTICIPANTS),
   filters: z
     .object({
       /** Μόνο ανοιχτά την ώρα της συνάντησης (προεπιλογή: true) */
