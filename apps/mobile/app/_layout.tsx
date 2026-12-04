@@ -4,12 +4,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { Platform, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { useTheme } from '@/components/ui';
+import { useColorMode, useTheme } from '@/components/ui';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { BlurRoot } from '@/lib/blurTarget';
+import { useSettings } from '@/lib/settings';
 import { initMonitoring, reportError, wrapRoot } from '@/lib/monitoring';
 import { registerForPush, useNotificationRouting } from '@/lib/push';
 import { fonts } from '@/theme';
@@ -24,14 +27,20 @@ const queryClient = new QueryClient({
   },
 });
 
-/** Μετά τη σύνδεση: push token + άνοιγμα οθόνης από ειδοποίηση */
+/** Μετά τη σύνδεση: push token (αν δεν τις έκλεισε ο χρήστης στις Ρυθμίσεις) + άνοιγμα οθόνης από ειδοποίηση */
 function PushSetup() {
   const { session } = useAuth();
+  const notifications = useSettings((s) => s.notifications);
   useEffect(() => {
-    if (session) registerForPush();
-  }, [session]);
+    if (session && notifications) registerForPush();
+  }, [session, notifications]);
   useNotificationRouting(!!session);
   return null;
+}
+
+/** Η μπάρα κατάστασης ακολουθεί το θέμα της εφαρμογής (και την επιλογή στις Ρυθμίσεις) */
+function ThemedStatusBar() {
+  return <StatusBar style={useColorMode() === 'dark' ? 'light' : 'dark'} />;
 }
 
 function RootStack() {
@@ -61,8 +70,39 @@ function RootStack() {
       <Stack.Screen name="chat/[conversationId]" options={{ title: t('messages.title') }} />
       <Stack.Screen name="legal/[doc]" options={{ title: '' }} />
       <Stack.Screen name="history" options={{ title: t('history.title') }} />
+      <Stack.Screen name="calendar" options={{ title: t('calendar.title') }} />
       <Stack.Screen name="places" options={{ title: t('saved.title') }} />
+      <Stack.Screen name="profile" options={{ title: t('tabs.profile') }} />
+      <Stack.Screen name="settings" options={{ title: t('settings.title') }} />
     </Stack>
+  );
+}
+
+/**
+ * Web σε υπολογιστή: η εφαρμογή στη μέση της οθόνης με πλάτος κινητού/tablet (όχι απλωμένη σε όλη την οθόνη).
+ * Στο κινητό (native ή μικρή οθόνη browser) δεν αλλάζει τίποτα.
+ */
+function WebFrame({ children }: { children: ReactNode }) {
+  const c = useTheme();
+  const { width } = useWindowDimensions();
+  if (Platform.OS !== 'web' || width < 760) return <>{children}</>;
+  return (
+    <View style={{ flex: 1, backgroundColor: c.chip, alignItems: 'center' }}>
+      <View
+        style={{
+          flex: 1,
+          width: '100%',
+          maxWidth: 520,
+          backgroundColor: c.bg,
+          borderLeftWidth: 1,
+          borderRightWidth: 1,
+          borderColor: c.border,
+          overflow: 'hidden',
+        }}
+      >
+        {children}
+      </View>
+    </View>
   );
 }
 
@@ -80,9 +120,13 @@ function RootLayout() {
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
-            <StatusBar style="auto" />
+            <ThemedStatusBar />
             <PushSetup />
-            <RootStack />
+            <BlurRoot>
+              <WebFrame>
+                <RootStack />
+              </WebFrame>
+            </BlurRoot>
           </AuthProvider>
         </QueryClientProvider>
       </ErrorBoundary>

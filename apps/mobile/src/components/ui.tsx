@@ -18,13 +18,22 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { useSettings } from '@/lib/settings';
 import { fonts, palette, radius, space, TABLET_MIN_WIDTH, typeScale, type Colors } from '@/theme';
 
 /** @deprecated χρησιμοποίησε το palette από το '@/theme' */
 export const colors = palette;
 
+/** Φωτεινό/σκοτεινό: όπως το κινητό, εκτός αν ο χρήστης διάλεξε άλλο στις Ρυθμίσεις */
+export function useColorMode(): 'light' | 'dark' {
+  const system = useColorScheme();
+  const pref = useSettings((s) => s.theme);
+  if (pref !== 'system') return pref;
+  return system === 'dark' ? 'dark' : 'light';
+}
+
 export function useTheme(): Colors {
-  return palette[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  return palette[useColorMode()];
 }
 
 /** Tablet = πλάτος ≥ TABLET_MIN_WIDTH. Χρησιμοποιείται για διάταξη δύο στηλών. */

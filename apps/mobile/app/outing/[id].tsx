@@ -21,6 +21,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { ActivityIndicator, Alert, Pressable, ScrollView, View } from 'react-native';
 import { ChosenVenue } from '@/components/FixedPlacePicker';
 import { DecidedVenue } from '@/components/VenueTrip';
+import { InvitePicker } from '@/components/InvitePicker';
 import { InviteResponseSheet } from '@/components/InviteResponse';
 import { RespondTimer } from '@/components/RespondTimer';
 import { OutOfAreaNote, outsideArea, PlaceSearch } from '@/components/PlaceSearch';
@@ -28,6 +29,7 @@ import { PREFERENCE_EMOJI, PreferencePicker } from '@/components/PreferencePicke
 import { Body, Button, Card, Chip, H1, Label, Row, Screen, useTheme } from '@/components/ui';
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { acceptedFriends, useFriendships } from '@/lib/friends';
 import {
   activityTitle,
   meetText,
@@ -38,6 +40,7 @@ import {
   fetchOuting,
   fetchParticipants,
   fetchSavedOutings,
+  inviteToOuting,
   outingConversationId,
   outingKeys,
   saveSuggestions,
@@ -299,6 +302,9 @@ export default function OutingScreen() {
           </Body>
         ) : null}
 
+        {/* 👥 Κάλεσε φίλους και μετά τη δημιουργία (π.χ. έξοδος που έφτιαξες μόνος σου) */}
+        {isOrganizer && open ? <InviteMore outingId={o.id} me={me} rows={rows} alone={rows.length === 1} onDone={refresh} /> : null}
+
         {isOrganizer && open && unanswered > 0 ? <SkipUnanswered outingId={o.id} count={unanswered} onDone={refresh} /> : null}
 
         {isOrganizer && !cancelled && !fixed ? (
@@ -384,6 +390,57 @@ export default function OutingScreen() {
         />
       ) : null}
     </Screen>
+  );
+}
+
+/** Διοργανωτής: «Κάλεσε φίλους» → λίστα φίλων που δεν είναι ήδη στην έξοδο → invite_to_outing */
+function InviteMore({ outingId, me, rows, alone, onDone }: { outingId: string; me: string; rows: OutingParticipantRow[]; alone: boolean; onDone: () => void }) {
+  const { t } = useTranslation();
+  const c = useTheme();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const q = useFriendships(me);
+  const inOuting = new Set(rows.map((r) => r.user_id).filter(Boolean));
+  const friends = acceptedFriends(q.data, me).filter((f) => !inOuting.has(f.id));
+  return (
+    <>
+      {alone ? (
+        <Card style={{ marginTop: 12, borderColor: c.primary, borderWidth: 2 }}>
+          <Body style={{ fontWeight: '700', fontSize: 17 }}>👥 {t('inviteMore.aloneTitle')}</Body>
+          <Body muted style={{ marginTop: 4, marginBottom: 10 }}>
+            {t('inviteMore.aloneBody')}
+          </Body>
+          <Button title={t('inviteMore.button')} onPress={() => setOpen(true)} loading={busy} />
+        </Card>
+      ) : (
+        <View style={{ marginTop: 8 }}>
+          <Button variant="secondary" title={`👥 ${t('inviteMore.button')}`} onPress={() => setOpen(true)} loading={busy} />
+        </View>
+      )}
+      <InvitePicker
+        visible={open}
+        title={`👥 ${t('inviteMore.button')}`}
+        loading={q.isLoading}
+        emptyText={t('inviteMore.noneLeft')}
+        items={friends.map((f) => ({ id: f.id, title: f.display_name, subtitle: `@${f.username}`, emoji: '👤' }))}
+        selected={[]}
+        onClose={() => setOpen(false)}
+        onConfirm={async (ids) => {
+          setOpen(false);
+          if (!ids.length) return;
+          setBusy(true);
+          try {
+            const n = await inviteToOuting(outingId, ids);
+            onDone();
+            Alert.alert(t('wizard.inviteSent'), t('inviteMore.sent', { count: n }));
+          } catch (e) {
+            Alert.alert(t('common.error'), errorMessage(e));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      />
+    </>
   );
 }
 

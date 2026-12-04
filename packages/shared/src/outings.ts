@@ -102,6 +102,9 @@ export const OutingHistoryRowSchema = z.object({
   venue_name: z.string().nullable(),
   is_organizer: z.boolean(),
   created_at: z.string(),
+  /** «Σήμερα/απόψε» χωρίς ώρα: μόνο μέρα (YYYY-MM-DD) — για το Ημερολόγιο */
+  meet_day: z.string().nullable().optional(),
+  meet_part: z.literal('evening').nullable().optional(),
 });
 export type OutingHistoryRow = z.infer<typeof OutingHistoryRowSchema>;
 export const OutingHistoryRowsSchema = z.array(OutingHistoryRowSchema);

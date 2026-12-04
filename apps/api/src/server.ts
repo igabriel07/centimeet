@@ -4,7 +4,11 @@ import {
   AreaVenuesRequestSchema,
   CITY_CONFIG,
   PopularVenuesRequestSchema,
+  NearbyVenuesRequestSchema,
+  NEARBY_RADIUS_M,
   rankPopular,
+  localizeDeep,
+  POPULAR_MAX,
   SuggestRequestSchema,
   VenuePlanRequestSchema,
   CITIES,
@@ -18,7 +22,7 @@ import { ENGINE_PROFILES } from './engine/config';
 import { areaVenues, suggest } from './engine/suggest';
 import { outOfServiceArea } from './engine/areas';
 import { makeAuthHook } from './lib/auth';
-import { cached, MemoryCache, type Cache } from './lib/cache';
+import { cached, geoKey, MemoryCache, type Cache } from './lib/cache';
 import { dayKey, defaultLimits, MemoryUsageStore, SupabaseUsageStore, UsageGuard, type UsageStore } from './lib/usage';
 import { GoogleProvider } from './providers/google';
 import { GuardedProvider } from './providers/guarded';
@@ -28,6 +32,7 @@ import { PhotonGeocoder } from './providers/photon';
 import { EstimateRouting } from './providers/estimate';
 import { HybridPlaces, OsmPlaces } from './providers/osmVenues';
 import { OsrmRouting } from './providers/osrm';
+import { DbPlaces } from './providers/osmDb';
 import type { Geocoder, PlacesProvider, Providers, RoutingProvider } from './providers/types';
 
 /** Ποια υπηρεσία κάνει αναζήτηση διευθύνσεων (auto: Photon στη λιτή λειτουργία — δωρεάν) */
@@ -85,7 +90,9 @@ export function buildProviders(
       ? mock
       : routingChoice === 'google'
         ? guarded!
-        : new OsrmRouting(cache, guarded ?? new EstimateRouting(), env.OSRM_URL, fetchImpl, log);
+        : routingChoice === 'estimate'
+          ? new EstimateRouting()
+          : new OsrmRouting(cache, guarded ?? new EstimateRouting(), env.OSRM_URL, fetchImpl, log);
 
   const osm = () => new OsmPlaces(cache, geocoder, env.OVERPASS_URL, fetchImpl);
   const places: PlacesProvider =
@@ -95,7 +102,9 @@ export function buildProviders(
         ? guarded!
         : venuesChoice === 'osm'
           ? osm()
-          : new HybridPlaces(osm(), guarded!, cache, log);
+          : venuesChoice === 'db'
+            ? new DbPlaces(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, cache, geocoder, fetchImpl)
+            : new HybridPlaces(osm(), guarded!, cache, log);
 
   // Parking: με Google, συγχώνευση Google + OSM· αλλιώς μόνο OSM (δωρεάν, από τον PlacesProvider)
   const findParking: Parameters<typeof venuePlan>[2] =
@@ -157,10 +166,29 @@ export function buildServer(env: Env, overrides?: { providers?: Providers; usage
     return ok;
   }
 
-  app.register(cors, { origin: true });
+  // Browser: μόνο οι δικοί μας ιστότοποι (CORS_ORIGINS)· στην ανάπτυξη όλοι
+  const origins = env.CORS_ORIGINS.split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
+  app.register(cors, { origin: origins.length ? origins : true, methods: ['GET', 'POST'], maxAge: 600 });
+  // Βασικά headers ασφαλείας: τίποτα σε cache (προσωπικά δεδομένα), όχι μέσα σε iframe, όχι MIME sniffing
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('Cache-Control', 'no-store');
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    return payload;
+  });
   app.addHook('onRequest', async (req, reply) => {
     if (req.url === '/health') return;
     return makeAuthHook(env)(req, reply);
+  });
+
+  // 🌐 Εφαρμογή στα αγγλικά (Accept-Language: en…): ονόματα/διευθύνσεις/περιοχές με λατινικούς χαρακτήρες.
+  // Αντίγραφο, για να μη πειραχτούν αντικείμενα της cache.
+  app.addHook('preSerialization', async (req, _reply, payload) => {
+    const lang = String((req.query as { lang?: string } | undefined)?.lang ?? req.headers['accept-language'] ?? '');
+    if (!lang.toLowerCase().startsWith('en') || !payload || typeof payload !== 'object') return payload;
+    return localizeDeep(structuredClone(payload));
   });
 
   app.get('/health', async () => ({ ok: true, mock: env.USE_MOCK_PROVIDERS, costMode: env.COST_MODE }));
@@ -227,12 +255,34 @@ export function buildServer(env: Env, overrides?: { providers?: Providers; usage
     const parsed = PopularVenuesRequestSchema.safeParse(req.query);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_request', issues: parsed.error.issues });
     const { city, activity, category } = parsed.data;
-    const key = `popular:${city}:${activity}:${category ?? '*'}`;
+    const key = `popular:v2:${city}:${activity}:${category ?? '*'}`;
     const hit = await cache.get<PopularVenuesResponse>(key);
     if (hit) return hit;
     if (!(await dailyLimit(req, reply, 'areas'))) return reply;
     return cached(cache, key, 6 * 3600, async (): Promise<PopularVenuesResponse> => {
-      const list = await providers.places.searchVenues(CITY_CONFIG[city].center, activity, POPULAR_RADIUS_M, 20, category);
+      const list = await providers.places.searchVenues(CITY_CONFIG[city].center, activity, POPULAR_RADIUS_M, POPULAR_MAX, category);
+      return { venues: rankPopular(list) };
+    });
+  });
+
+  /**
+   * «Διαλέγω εγώ το μέρος» → αναζήτηση περιοχής/διεύθυνσης: μαγαζιά της κατηγορίας γύρω από το σημείο.
+   * Cache 6 ωρών ανά (στρογγυλεμένο) σημείο.
+   */
+  app.get('/v1/places/nearby', async (req, reply) => {
+    const parsed = NearbyVenuesRequestSchema.safeParse(req.query);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_request', issues: parsed.error.issues });
+    const { city, activity, category, lat, lng } = parsed.data;
+    const center = { lat: Number(lat.toFixed(3)), lng: Number(lng.toFixed(3)) };
+    if (outOfServiceArea(city, [{ id: 'area', name: 'area', origin: center, mode: 'walk' }]).length) {
+      return reply.code(422).send({ error: 'out_of_service_area' });
+    }
+    const key = `nearby:v1:${activity}:${category ?? '*'}:${geoKey(center.lat, center.lng)}`;
+    const hit = await cache.get<PopularVenuesResponse>(key);
+    if (hit) return hit;
+    if (!(await dailyLimit(req, reply, 'areas'))) return reply;
+    return cached(cache, key, 6 * 3600, async (): Promise<PopularVenuesResponse> => {
+      const list = await providers.places.searchVenues(center, activity, NEARBY_RADIUS_M, POPULAR_MAX, category);
       return { venues: rankPopular(list) };
     });
   });

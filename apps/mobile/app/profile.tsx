@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, ScrollView, View } from 'react-native';
+import { Avatar } from '@/components/Avatar';
 import { Body, Button, Card, H1, Label, Screen } from '@/components/ui';
 import { APP_INFO } from '@/legal/content';
 import { useAuth } from '@/lib/auth';
@@ -11,7 +12,6 @@ import { useMyProfile } from '@/lib/profile';
 import { errorMessage } from '@/lib/outings';
 import { unregisterPush } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
-import { useSignOut } from '@/lib/useSignOut';
 
 export default function Profile() {
   const { t } = useTranslation();
@@ -22,7 +22,6 @@ export default function Profile() {
 
   const profile = useMyProfile();
 
-  const signOut = useSignOut();
 
   /** Απαιτείται από App Store & Google Play: οριστική διαγραφή μέσα από την εφαρμογή */
   function confirmDelete() {
@@ -54,33 +53,25 @@ export default function Profile() {
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
-        <H1>{profile.data?.display_name ?? t('profile.guest')}</H1>
-        {profile.data ? <Body muted>@{profile.data.username}</Body> : null}
-        {session?.user.email ? <Body muted>{session.user.email}</Body> : null}
-
-        <View style={{ marginTop: 24 }}>
-          <Button variant="secondary" title={t('profile.signOut')} onPress={signOut} />
+        <View style={{ alignItems: 'center', gap: 6, marginBottom: 8 }}>
+          <Avatar name={profile.data?.display_name} url={profile.data?.avatar_url} seed={me} size={88} />
+          <H1>{profile.data?.display_name ?? t('profile.guest')}</H1>
+          {profile.data ? <Body muted>@{profile.data.username}</Body> : null}
+          {session?.user.email ? <Body muted>{session.user.email}</Body> : null}
         </View>
 
         {me ? (
-          <Card onPress={() => router.push('/places')} style={{ marginTop: 16 }}>
-            <Body>⭐ {t('saved.title')}</Body>
-          </Card>
-        ) : null}
-
-        <Label>{t('profile.about')}</Label>
-        <Card onPress={() => router.push({ pathname: '/legal/[doc]', params: { doc: 'privacy' } })}>
-          <Body>{t('profile.privacy')}</Body>
-        </Card>
-        <Card onPress={() => router.push({ pathname: '/legal/[doc]', params: { doc: 'terms' } })}>
-          <Body>{t('profile.terms')}</Body>
-        </Card>
-        <Body muted style={{ marginTop: 4 }}>
-          {t('profile.contact', { email: APP_INFO.contactEmail })}
-        </Body>
-
-        {me ? (
           <>
+            <Card onPress={() => router.push('/history')} style={{ marginTop: 16 }}>
+              <Body>🕘 {t('menu.history')}</Body>
+            </Card>
+            <Card onPress={() => router.push('/places')}>
+              <Body>⭐ {t('saved.title')}</Body>
+            </Card>
+            <Card onPress={() => router.push('/settings')}>
+              <Body>⚙️ {t('settings.title')}</Body>
+            </Card>
+
             <Label>{t('profile.dangerZone')}</Label>
             <Button variant="danger" title={t('profile.deleteAccount')} onPress={confirmDelete} loading={deleting} />
           </>

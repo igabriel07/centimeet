@@ -47,6 +47,8 @@ export type OpeningPeriod = {
 export type Venue = {
   id: string; // Google place id
   name: string;
+  /** Αγγλικό όνομα (OSM name:en), για την εφαρμογή στα αγγλικά */
+  nameEn?: string;
   location: LatLng;
   address?: string;
   rating?: number;
@@ -188,7 +190,12 @@ export type PlaceSuggestion = {
   mainText: string;
   /** π.χ. «Αθήνα 105 63» */
   secondaryText?: string;
+  /** Τι είναι: μαγαζί/σημείο ενδιαφέροντος · διεύθυνση/δρόμος · περιοχή (γειτονιά, δήμος, πόλη) */
+  kind?: PlaceSuggestionKind;
 };
+
+export const PLACE_SUGGESTION_KINDS = ['place', 'address', 'area'] as const;
+export type PlaceSuggestionKind = (typeof PLACE_SUGGESTION_KINDS)[number];
 
 /** Διεύθυνση με συντεταγμένες (μετά την επιλογή ή από reverse geocoding) */
 export type ResolvedPlace = {
@@ -196,6 +203,8 @@ export type ResolvedPlace = {
   name: string;
   address?: string;
   location: LatLng;
+  /** Δομημένα μέρη διεύθυνσης (όταν τα δίνει ο geocoder) — για πλήρη διεύθυνση μαγαζιών */
+  parts?: { street?: string; area?: string; city?: string; postcode?: string };
 };
 
 export type VenuePlanResponse = {

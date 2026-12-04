@@ -19,8 +19,23 @@ export const PopularVenuesRequestSchema = z
 export type PopularVenuesRequest = z.infer<typeof PopularVenuesRequestSchema>;
 export type PopularVenuesResponse = { venues: Venue[] };
 
+/** GET /v1/places/nearby — μαγαζιά της κατηγορίας γύρω από ένα σημείο (π.χ. περιοχή που αναζήτησες) */
+export const NearbyVenuesRequestSchema = z
+  .object({
+    city: z.enum(CITIES),
+    activity: z.enum(ACTIVITIES).exclude(['spot']),
+    category: z.enum(ALL_CATEGORIES as [ActivityCategory, ...ActivityCategory[]]).optional(),
+    lat: z.coerce.number().min(-90).max(90),
+    lng: z.coerce.number().min(-180).max(180),
+  })
+  .refine((r) => isValidCategory(r.activity, r.category), { message: 'category does not belong to activity', path: ['category'] });
+export type NearbyVenuesRequest = z.infer<typeof NearbyVenuesRequestSchema>;
+/** Ακτίνα για «μαγαζιά της περιοχής» */
+export const NEARBY_RADIUS_M = 1200;
+
 /** Πόσα δημοφιλή δείχνουμε */
-export const POPULAR_MAX = 10;
+/** Λίστα «Διαλέγω εγώ»: αρκετά για λίστα + αναζήτηση + χάρτη (με OSM δεν κοστίζει τίποτα) */
+export const POPULAR_MAX = 60;
 
 /** Δημοφιλή = υψηλή βαθμολογία ΚΑΙ πολλές κριτικές (bayesian), μόνο ανοιχτά μαγαζιά, χωρίς διπλά */
 export function rankPopular(venues: Venue[], max = POPULAR_MAX): Venue[] {

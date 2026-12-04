@@ -54,6 +54,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       signal: timeout.signal,
       headers: {
         'Content-Type': 'application/json',
+        // 🌐 Ονόματα/διευθύνσεις στη γλώσσα της εφαρμογής
+        'Accept-Language': i18n.language?.startsWith('en') ? 'en' : 'el',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...init?.headers,
       },
@@ -89,6 +91,10 @@ export const api = {
   popularVenues: (q: { city: string; activity: string; category?: string }) =>
     request<PopularVenuesResponse>(
       `/v1/places/popular?city=${q.city}&activity=${q.activity}${q.category ? `&category=${q.category}` : ''}`,
+    ),
+  nearbyVenues: (q: { city: string; activity: string; category?: string; lat: number; lng: number }) =>
+    request<PopularVenuesResponse>(
+      `/v1/places/nearby?city=${q.city}&activity=${q.activity}&lat=${q.lat}&lng=${q.lng}${q.category ? `&category=${q.category}` : ''}`,
     ),
   reverse: (loc: LatLng, signal?: AbortSignal) =>
     request<ResolvedPlace>(`/v1/places/reverse?lat=${loc.lat}&lng=${loc.lng}`, { signal }),

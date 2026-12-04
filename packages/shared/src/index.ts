@@ -17,3 +17,5 @@ export * from './timer';
 export * from './fixed-place';
 export * from './saved-places';
 export * from './duration';
+export * from './calendar';
+export * from './localize';

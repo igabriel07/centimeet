@@ -5,6 +5,7 @@ import { useRef, useState, type ComponentRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Pressable, ScrollView, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
+import { ModeEstimates } from '@/components/ModeEstimates';
 import { anyEstimated, OsmAttribution, tilde } from '@/components/OsmAttribution';
 import { PeopleLegend, PersonMarkers, type MapPerson } from '@/components/PeopleOnMap';
 import { Body, Button, Card, Label, Row, Screen, useResponsive, useTheme } from '@/components/ui';
@@ -32,6 +33,8 @@ export default function Results() {
   const altAreas = suggestions.areas.filter((a) => !a.isPrimary);
   const all = [...suggestions.primary, ...suggestions.alternatives];
   const notices = suggestions.notices ?? {};
+  /** Μόνος σου: «Κοντά σου» αντί για «Στη μέση για όλους» */
+  const solo = people.length === 1;
 
   const list = isSpot ? (
     <SpotList areas={suggestions.areas} estimated={!!notices.estimatedTimes} />
@@ -44,10 +47,12 @@ export default function Results() {
         </Card>
       ) : null}
       {suggestions.primary.length === 0 ? <Body muted>{t('results.empty')}</Body> : null}
-      {suggestions.primary.length ? <Label>{`${t('results.primary')} · ${primaryArea.label}`}</Label> : null}
+      {suggestions.primary.length ? <Label>{`${t(solo ? 'results.primarySolo' : 'results.primary')} · ${primaryArea.label}`}</Label> : null}
       {suggestions.primary.length ? (
         <Body muted style={{ marginBottom: 10 }}>
-          {t('results.areaSummary', { min: `${tilde(anyEstimated(primaryArea.travel))}${primaryArea.minMin}`, max: primaryArea.maxMin, radius: primaryArea.radiusM })}
+          {solo
+            ? t('results.areaSummarySolo', { radius: primaryArea.radiusM })
+            : t('results.areaSummary', { min: `${tilde(anyEstimated(primaryArea.travel))}${primaryArea.minMin}`, max: primaryArea.maxMin, radius: primaryArea.radiusM })}
         </Body>
       ) : null}
       {suggestions.primary.map((s) => (
@@ -205,7 +210,7 @@ function AreaLoader({ area }: { area: SuggestionArea }) {
   const [loading, setLoading] = useState(false);
 
   async function load() {
-    const participants = toParticipants(o.people);
+    const participants = toParticipants(o.people, o.anyMode);
     if (!participants || !o.suggestions) return;
     setLoading(true);
     try {
@@ -232,6 +237,7 @@ function AreaLoader({ area }: { area: SuggestionArea }) {
 function VenueCard({ s, area, groupSize }: { s: ScoredVenue; area?: string; groupSize: number }) {
   const { t } = useTranslation();
   const c = useTheme();
+  const { anyMode, people } = useOuting();
   const v = s.venue;
   const reviews = v.ratingCount ? (v.ratingCount >= 1000 ? `${(v.ratingCount / 1000).toFixed(1)}k` : String(v.ratingCount)) : null;
   return (
@@ -253,7 +259,12 @@ function VenueCard({ s, area, groupSize }: { s: ScoredVenue; area?: string; grou
           .filter(Boolean)
           .join(' · ')}
       </Body>
-      <Body style={{ marginTop: 6 }}>⏱ {t('results.range', { min: `${tilde(anyEstimated(s.travel))}${s.minMin}`, max: s.maxMin })}</Body>
+      {anyMode ? (
+        // «Με τι πάμε;» κλειστό: χρόνοι για αυτοκίνητο / ΜΜΜ / πόδια ανά άτομο
+        <ModeEstimates people={people.map((p) => ({ id: p.id, name: p.isMe ? t('wizard.me') : p.name, origin: p.origin }))} to={v.location} max={4} />
+      ) : (
+        <Body style={{ marginTop: 6 }}>⏱ {t('results.range', { min: `${tilde(anyEstimated(s.travel))}${s.minMin}`, max: s.maxMin })}</Body>
+      )}
     </Card>
   );
 }

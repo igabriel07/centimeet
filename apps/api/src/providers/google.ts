@@ -15,7 +15,18 @@ import {
   type TransportMode,
   type Venue,
   type VenueActivity,
+  type PlaceSuggestionKind,
 } from '@centimeet/shared';
+
+/** Τύποι Google → μέρος / διεύθυνση / περιοχή */
+export function googleKind(types: string[] | undefined): PlaceSuggestionKind {
+  const t = new Set(types ?? []);
+  const area = ['locality', 'sublocality', 'sublocality_level_1', 'neighborhood', 'administrative_area_level_1', 'administrative_area_level_2', 'administrative_area_level_3', 'postal_code', 'political'];
+  if (t.has('establishment') || t.has('point_of_interest')) return 'place';
+  if (t.has('street_address') || t.has('route') || t.has('premise') || t.has('subpremise')) return 'address';
+  if (area.some((x) => t.has(x))) return 'area';
+  return 'address';
+}
 import { cached, geoKey, type Cache } from '../lib/cache';
 import { googleSearchFor } from './categories';
 import type { MatrixCell, PlacesProvider, RouteTiming, RoutingProvider } from './types';
@@ -210,11 +221,12 @@ export class GoogleProvider implements PlacesProvider, RoutingProvider {
           placeId: string;
           text: { text: string };
           structuredFormat?: { mainText?: { text: string }; secondaryText?: { text: string } };
+          types?: string[];
         };
       }[];
     }>(
       `${PLACES}/places:autocomplete`,
-      'suggestions.placePrediction.placeId,suggestions.placePrediction.text,suggestions.placePrediction.structuredFormat',
+      'suggestions.placePrediction.placeId,suggestions.placePrediction.text,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.types',
       {
         input,
         sessionToken,
@@ -230,6 +242,7 @@ export class GoogleProvider implements PlacesProvider, RoutingProvider {
         placeId: p.placeId,
         mainText: p.structuredFormat?.mainText?.text ?? p.text.text,
         secondaryText: p.structuredFormat?.secondaryText?.text,
+        kind: googleKind(p.types),
       }));
   }
 

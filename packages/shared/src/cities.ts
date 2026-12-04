@@ -157,3 +157,11 @@ export function inServiceArea(city: CityId, p: LatLng): boolean {
   const cfg = CITY_CONFIG[city];
   return haversineKm(p, cfg.center) <= cfg.serviceRadiusKm || pointInPolygon(p, cfg.region.polygon);
 }
+
+/** Ως πόσο μακριά από το κέντρο λέμε ότι ένα σημείο είναι «στην πόλη» (όχι προάστιο) */
+export const CITY_CORE_KM = 4;
+
+/** «Αθήνα» για σημείο κοντά στο κέντρο της (για διευθύνσεις χωρίς πόλη)· αλλιώς undefined */
+export function coreCityLabel(p: LatLng): string | undefined {
+  return Object.values(CITY_CONFIG).find((c) => haversineKm(c.center, p) <= CITY_CORE_KM)?.label;
+}

@@ -142,7 +142,7 @@ export class MockProvider implements PlacesProvider, RoutingProvider {
   }
 
   async autocomplete(input: string) {
-    return [{ placeId: `mock_place_${encodeURIComponent(input)}`, mainText: input, secondaryText: 'Αθήνα' }];
+    return [{ placeId: `mock_place_${encodeURIComponent(input)}`, mainText: input, secondaryText: 'Αθήνα', kind: 'address' as const }];
   }
 
   async resolvePlace(placeId: string) {

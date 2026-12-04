@@ -1,0 +1,73 @@
+# 🌐 Δημόσιος ιστότοπος + web έκδοση στο GitHub Pages (δωρεάν για δημόσιο repo):
+#   https://<user>.github.io/centimeet/                 αρχική
+#   https://<user>.github.io/centimeet/privacy/         πολιτική απορρήτου  (Play Console)
+#   https://<user>.github.io/centimeet/delete-account/  διαγραφή λογαριασμού (Play Console)
+#   https://<user>.github.io/centimeet/app/             η εφαρμογή στον browser (desktop)
+#
+# Μία φορά: Settings → Pages → Source: «GitHub Actions».
+# Μεταβλητές (Settings → Secrets and variables → Actions → **Variables**, ΟΧΙ secrets — είναι δημόσιες τιμές):
+#   EXPO_PUBLIC_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_ANON_KEY (publishable key), EXPO_PUBLIC_API_URL,
+#   EXPO_PUBLIC_CONTACT_EMAIL, EXPO_PUBLIC_LEGAL_OPERATOR
+name: Site
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/shared/**'
+      - 'scripts/build-site.ts'
+      - '.github/workflows/site.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+      EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
+      EXPO_PUBLIC_CONTACT_EMAIL: ${{ vars.EXPO_PUBLIC_CONTACT_EMAIL }}
+      EXPO_PUBLIC_LEGAL_OPERATOR: ${{ vars.EXPO_PUBLIC_LEGAL_OPERATOR }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Σελίδες (αρχική, απόρρητο, όροι, διαγραφή λογαριασμού)
+        run: npx tsx scripts/build-site.ts
+        env:
+          SITE_BASE: /${{ github.event.repository.name }}
+      - name: Web έκδοση της εφαρμογής
+        working-directory: apps/mobile
+        run: npx expo export --platform web --output-dir ../../site/app
+        env:
+          CI: 1
+          EXPO_BASE_URL: /${{ github.event.repository.name }}/app
+      # Άγνωστες διευθύνσεις (π.χ. /app/profile με refresh) → η web εφαρμογή αναλαμβάνει
+      - run: cp site/app/index.html site/404.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

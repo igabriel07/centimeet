@@ -1,0 +1,36 @@
+# 🗺️ Μηνιαία ενημέρωση των μαγαζιών/parking (OpenStreetMap → πίνακας osm_places στο Supabase).
+# Δωρεάν (GitHub Actions). Χρειάζεται 2 secrets στο repo: Settings → Secrets and variables → Actions:
+#   SUPABASE_URL                 https://<project>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY    το secret key (sb_secret_…) — ΠΟΤΕ στον κώδικα
+# Χειροκίνητα: Actions → «OSM places» → Run workflow.
+name: OSM places
+
+on:
+  schedule:
+    - cron: '17 3 3 * *' # 3η κάθε μήνα, 03:17 UTC (ήσυχη ώρα για τους servers του Overpass)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: osm-places
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --workspace @centimeet/shared --workspace @centimeet/api --no-audit --no-fund
+      - name: Εισαγωγή από OpenStreetMap (όλη η Ελλάδα)
+        working-directory: apps/api
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: npx tsx scripts/import-osm-places.ts
