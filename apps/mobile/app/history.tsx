@@ -14,6 +14,7 @@ import { useAuth } from '@/lib/auth';
 import { ACTIVITY_EMOJI, activityTitle, errorMessage, fetchOutingHistory, outingKeys } from '@/lib/outings';
 import { useParking } from '@/lib/parking';
 import { radius, space, typeScale } from '@/theme';
+import { PullRefresh } from '@/components/PullRefresh';
 
 type Tab = 'outings' | 'parking';
 
@@ -61,9 +62,19 @@ function OutingsTab() {
 
   const { rows, activities } = filterHistory(history.data ?? [], activity);
   return (
-    <ScrollView contentContainerStyle={{ padding: 20, paddingTop: space.sm, gap: space.sm }}>
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
+      refreshControl={<PullRefresh />}
+      contentContainerStyle={{ padding: 20, paddingTop: space.sm, gap: space.sm }}
+    >
       {activities.length > 1 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingBottom: space.sm }}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          horizontal
+          contentContainerStyle={{ gap: space.sm, paddingBottom: space.sm }}
+        >
           <Chip label={t('history.all')} selected={!activity} onPress={() => setActivity(undefined)} />
           {activities.map((a) => (
             <Chip key={a} label={`${ACTIVITY_EMOJI[a]} ${t(`activity.${a}`)}`} selected={activity === a} onPress={() => setActivity(a)} />
@@ -103,7 +114,12 @@ function ParkingTab() {
   const parking = useParking();
   if (parking.loading) return <ActivityIndicator style={{ marginTop: space.xl }} />;
   return (
-    <ScrollView contentContainerStyle={{ padding: 20, paddingTop: space.sm }}>
+    <ScrollView
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
+      refreshControl={<PullRefresh />}
+      contentContainerStyle={{ padding: 20, paddingTop: space.sm }}
+    >
       <Card>
         <ParkingList spots={parking.spots} onRemove={parking.remove} />
       </Card>

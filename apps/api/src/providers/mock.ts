@@ -25,8 +25,7 @@ const NAMES: Record<VenueActivity, string[]> = {
   coffee: ['Café Μέση', 'Κόκκος', 'Άρωμα', 'Το Μπαλκόνι', 'Flat White', 'Ρόφημα', 'Μπρίκι', 'Espresso Lab'],
   food: ['Ταβέρνα Η Μέση', 'Μεζεδοπωλείο', 'Το Στέκι', 'Ψησταριά', 'Τρατορία', 'Ουζερί', 'Μαγειρείο', 'Σουβλάκι'],
   drinks: ['Bar Κέντρο', 'Αυλή', 'Ταράτσα', 'Speakeasy', 'Κρασοπουλειό', 'Pub', 'Cocktail Room', 'Μπυραρία'],
-  cinema: ['Σινεμά Αστέρι', 'Θερινός Κήπος', 'Cineplex Μέσης', 'Studio'],
-  theater: ['Θέατρο Μέσης', 'Σκηνή Κέντρο', 'Θέατρο Αυλαία', 'Black Box'],
+  show: ['Σινεμά Αστέρι', 'Θέατρο Μέσης', 'Θερινός Κήπος', 'Σκηνή Κέντρο', 'Cineplex Μέσης', 'Black Box'],
 };
 
 /** Ονόματα ανά κατηγορία (όπου λείπουν: της δραστηριότητας με την κατηγορία δίπλα) */
@@ -51,8 +50,7 @@ const HOURS: Record<VenueActivity, [number, number]> = {
   coffee: [8, 23],
   food: [12, 1],
   drinks: [19, 3],
-  cinema: [17, 1],
-  theater: [18, 24],
+  show: [17, 1],
 };
 
 /** Μαγαζιά που «υπάρχουν» σε ακτίνα 1 km γύρω από κάθε σημείο του πλέγματος */
@@ -89,12 +87,12 @@ function trafficFactor(at?: Date) {
 export class MockProvider implements PlacesProvider, RoutingProvider {
   private venues = new Map<string, Venue>();
 
-  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: ActivityCategory): Promise<Venue[]> {
+  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: string): Promise<Venue[]> {
     // Σταθερή «γειτονιά» ανά ~100 m ώστε μικρές μετακινήσεις του κέντρου να δίνουν ίδια μαγαζιά
     const salt = category ? [...category].reduce((a, ch) => a + ch.charCodeAt(0), 0) * 101 : 0;
     const base = Math.round(center.lat * 1000) * 7 + Math.round(center.lng * 1000) * 13 + salt;
     const anchor = { lat: Math.round(center.lat * 1000) / 1000, lng: Math.round(center.lng * 1000) / 1000 };
-    const names = category ? (CATEGORY_NAMES[category] ?? NAMES[activity].map((n) => `${n} (${category})`)) : NAMES[activity];
+    const names = category ? (CATEGORY_NAMES[category.split(',')[0] as ActivityCategory] ?? NAMES[activity].map((n) => `${n} (${category})`)) : NAMES[activity];
     const kind = category ? `${activity}-${category}` : activity;
     const all: Venue[] = [];
     for (let i = 0; i < GRID_VENUES; i++) {

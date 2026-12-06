@@ -38,8 +38,7 @@ export const PEAK_WINDOWS: Record<Activity, Window[]> = {
     { days: [0], from: '13:30', to: '16:30' },
   ],
   drinks: [{ days: [4, ...FRI_SAT], from: '22:00', to: '02:00' }],
-  cinema: [{ days: [5, 6, 0], from: '19:00', to: '23:00' }],
-  theater: [{ days: [5, 6, 0], from: '20:00', to: '23:30' }],
+  show: [{ days: [5, 6, 0], from: '19:00', to: '23:30' }],
 };
 
 const hm = (s: string) => {

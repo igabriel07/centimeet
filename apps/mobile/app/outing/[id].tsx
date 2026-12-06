@@ -51,8 +51,13 @@ import {
   useOutingRealtime,
   type OutingRow,
 } from '@/lib/outings';
+import { confirmAction } from '@/lib/confirm';
+import { noteKeys, saveOutingNote, useOutingHasNote, useOutingNote } from '@/lib/notes';
+import { OutingDetailsSheet } from '@/components/OutingDetails';
+import { repeatLabel, stopOutingRepeat } from '@/lib/repeat';
 import { supabase } from '@/lib/supabase';
 import { useOuting } from '@/store/outing';
+import { PullRefresh } from '@/components/PullRefresh';
 
 /**
  * Αποθηκευμένη έξοδος.
@@ -88,6 +93,11 @@ export default function OutingScreen() {
   const myList = useQuery({ queryKey: outingKeys.mine, enabled, queryFn: fetchMyOutings });
   const sugg = useQuery({ queryKey: outingKeys.suggestions(id ?? ''), enabled, queryFn: () => fetchLatestSuggestions(id!) });
   useOutingRealtime(id);
+  // «Για όσους έρχονται»: το RLS τις δίνει μόνο στον διοργανωτή και σε όσους είπαν «Έρχομαι»
+  const myRsvp = parts.data?.find((r) => r.user_id === me)?.rsvp;
+  const note = useOutingNote(id, enabled, myRsvp);
+  const hasNote = useOutingHasNote(id, enabled);
+  const [editOpen, setEditOpen] = useState(false);
 
   if (!me) {
     return (
@@ -228,19 +238,78 @@ export default function OutingScreen() {
     <Screen>
       <Stack.Screen
         options={{
-          title: o.category ? t(`category.${o.category}`) : t(`activity.${o.activity}`),
+          title: activityTitle(t, o.activity, o.category).replace(/^\S+\s/, ''),
           headerRight: () => <OutingSaveButton outingId={o.id} />,
         }}
       />
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        refreshControl={<PullRefresh />}
+        contentContainerStyle={{ padding: 20, paddingBottom: 60 }}
+      >
         <H1>{title}</H1>
-        {o.description ? <Body style={{ marginBottom: 6 }}>{o.description}</Body> : null}
+        {o.description ? (
+          <Body keepEmoji style={{ marginBottom: 6, lineHeight: 22 }}>
+            {o.description}
+          </Body>
+        ) : null}
         {o.meet_at ? <Body muted>🕘 {formatWhen(o.meet_at)}</Body> : o.meet_day ? <Body muted>🕘 {meetText(t, formatWhen, o)}</Body> : null}
+        {o.repeat ? (
+          <Row style={{ gap: 10 }}>
+            <Body muted>🔁 {repeatLabel(t, i18n.language?.startsWith('en') ? 'en-GB' : 'el-GR', o.repeat)}</Body>
+            {isOrganizer ? (
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={8}
+                onPress={() =>
+                  confirmAction({
+                    title: t('repeat.stop'),
+                    body: t('repeat.stopConfirm'),
+                    confirm: t('repeat.stop'),
+                    destructive: true,
+                    onConfirm: async () => {
+                      try {
+                        await stopOutingRepeat(o.id);
+                        qc.invalidateQueries({ queryKey: outingKeys.outing(o.id) });
+                      } catch (e) {
+                        Alert.alert(t('common.error'), String(e));
+                      }
+                    },
+                  })
+                }
+              >
+                <Body style={{ color: c.danger, fontWeight: '600', fontSize: 13 }}>{t('repeat.stop')}</Body>
+              </Pressable>
+            ) : null}
+          </Row>
+        ) : null}
+        {note.data ? (
+          <Card style={{ marginTop: 10, marginBottom: 4, borderColor: c.primary }}>
+            <Body style={{ fontWeight: '700', marginBottom: 4 }}>📍 {t('details.notesTitle')}</Body>
+            <Body keepEmoji style={{ lineHeight: 22 }}>
+              {note.data}
+            </Body>
+          </Card>
+        ) : hasNote.data && !isOrganizer ? (
+          <Body muted style={{ fontSize: 13, marginTop: 6, marginBottom: 4 }}>
+            {t('details.notesLocked')}
+          </Body>
+        ) : null}
+        {isOrganizer && o.status !== 'cancelled' ? (
+          <Pressable onPress={() => setEditOpen(true)} accessibilityRole="button" hitSlop={8} style={{ alignSelf: 'flex-start', marginVertical: 4 }}>
+            <Body style={{ color: c.primary, fontWeight: '600', fontSize: 14 }}>✎ {t('details.edit')}</Body>
+          </Pressable>
+        ) : null}
         {durationLine(t, o) ? <Body muted>⏱ {durationLine(t, o, i18n.language?.startsWith('en') ? 'en-GB' : 'el-GR')}</Body> : null}
         {cancelled ? (
           <Card style={{ marginTop: 12, borderColor: c.danger }}>
             <Body style={{ color: c.danger, fontWeight: '700' }}>✕ {t('timer.cancelledTitle')}</Body>
-            {o.respond_by ? <Body muted style={{ marginTop: 4 }}>{t('timer.cancelledBody')}</Body> : null}
+            {o.respond_by ? (
+              <Body muted style={{ marginTop: 4 }}>
+                {t('timer.cancelledBody')}
+              </Body>
+            ) : null}
           </Card>
         ) : (
           <RespondTimer respondBy={o.respond_by} unanswered={unanswered} />
@@ -291,7 +360,9 @@ export default function OutingScreen() {
         ) : null}
 
         <Label>
-          {hiddenForMe ? t('outing.group') : `${t('outing.group')} · ${fixed ? t('fixed.goingProgress', { going: goingCount, total: active.length }) : t('outing.progress', { declared: declaredCount, total: active.length })}`}
+          {hiddenForMe
+            ? t('outing.group')
+            : `${t('outing.group')} · ${fixed ? t('fixed.goingProgress', { going: goingCount, total: active.length }) : t('outing.progress', { declared: declaredCount, total: active.length })}`}
         </Label>
         {rows.map((r) => (
           <PersonStatus key={r.id} row={r} isMe={r.user_id === me} fixed={fixed} />
@@ -319,7 +390,13 @@ export default function OutingScreen() {
             </Card>
           ) : (
             <View style={{ marginTop: 8 }}>
-              <Button variant={decided ? 'secondary' : undefined} title={decided ? t('decide.changeVenue') : t('outing.find')} onPress={onFind} loading={finding} disabled={!canFind} />
+              <Button
+                variant={decided ? 'secondary' : undefined}
+                title={decided ? t('decide.changeVenue') : t('outing.find')}
+                onPress={onFind}
+                loading={finding}
+                disabled={!canFind}
+              />
               {findHint ? (
                 <Body muted style={{ marginTop: 6, fontSize: 13, textAlign: 'center' }}>
                   {findHint}
@@ -368,6 +445,30 @@ export default function OutingScreen() {
           </View>
         )}
       </ScrollView>
+      {/* ✎ Ο διοργανωτής αλλάζει τίτλο, περιγραφή & οδηγίες */}
+      {isOrganizer ? (
+        <OutingDetailsSheet
+          visible={editOpen}
+          value={{ title: o.title ?? '', description: o.description ?? '', notes: note.data ?? '' }}
+          onClose={() => setEditOpen(false)}
+          onSave={async (v) => {
+            try {
+              const { error } = await supabase
+                .from('outings')
+                .update({ title: v.title || null, description: v.description || null })
+                .eq('id', o.id);
+              if (error) throw error;
+              await saveOutingNote(o.id, v.notes);
+            } catch (e) {
+              Alert.alert(t('common.error'), errorMessage(e));
+            }
+            qc.invalidateQueries({ queryKey: outingKeys.outing(o.id) });
+            qc.invalidateQueries({ queryKey: noteKeys.note(o.id) });
+            qc.invalidateQueries({ queryKey: noteKeys.has(o.id) });
+            qc.invalidateQueries({ queryKey: outingKeys.mine });
+          }}
+        />
+      ) : null}
       {mine && showInvite ? (
         <InviteResponseSheet
           key={mine.id}
@@ -531,13 +632,17 @@ function DeclareCard({
       <Body style={{ fontWeight: '700', fontSize: 17, marginBottom: 8 }}>{t('outing.declareTitle')}</Body>
       <PlaceSearch city={city} value={place} onSelect={setPlace} />
       <OutOfAreaNote city={city} place={place} />
-      <Body muted style={{ marginTop: 12, marginBottom: 6 }}>{t('wizard.how')}</Body>
+      <Body muted style={{ marginTop: 12, marginBottom: 6 }}>
+        {t('wizard.how')}
+      </Body>
       <Row>
         {TRANSPORT_MODES.map((m) => (
           <Chip key={m} label={t(`mode.${m}`)} selected={effectiveMode === m} onPress={() => setMode(m)} />
         ))}
       </Row>
-      <Body muted style={{ marginTop: 12, marginBottom: 6 }}>{t('preference.title')}</Body>
+      <Body muted style={{ marginTop: 12, marginBottom: 6 }}>
+        {t('preference.title')}
+      </Body>
       <PreferencePicker value={preference} onChange={setPreference} />
       <View style={{ marginTop: 12, gap: 8 }}>
         <Button title={t('outing.declare')} onPress={submit} loading={saving} disabled={!place || !effectiveMode || outsideArea(city, place)} />
@@ -563,14 +668,18 @@ function PersonStatus({ row, isMe, fixed }: { row: OutingParticipantRow; isMe: b
           ? { text: `✓ ${t('fixed.coming')}`, color: c.good }
           : { text: t('outing.pending'), color: c.muted }
         : isPending(row)
-        ? { text: t('outing.pending'), color: c.muted }
-        : { text: t('outing.declared', { mode: row.mode ? t(`mode.${row.mode}`) : '' }), color: c.good };
+          ? { text: t('outing.pending'), color: c.muted }
+          : { text: t('outing.declared', { mode: row.mode ? t(`mode.${row.mode}`) : '' }), color: c.good };
   return (
     <Card>
       <Row style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
         <View style={{ flexShrink: 1 }}>
           <Body style={{ fontWeight: '600' }}>{row.name}</Body>
-          {tags ? <Body muted style={{ fontSize: 13 }}>{tags}</Body> : null}
+          {tags ? (
+            <Body muted style={{ fontSize: 13 }}>
+              {tags}
+            </Body>
+          ) : null}
         </View>
         <Body style={{ color: status.color, fontWeight: '600' }}>{status.text}</Body>
       </Row>
@@ -583,7 +692,9 @@ function SuggestionCard({ s, onPress }: { s: ScoredVenue; onPress?: () => void }
   return (
     <Card onPress={onPress}>
       <Body style={{ fontWeight: '700' }}>{s.venue.name}</Body>
-      <Body muted style={{ marginTop: 4 }}>⏱ {t('results.range', { min: `${s.travel.some((x) => x.estimated) ? '~' : ''}${s.minMin}`, max: s.maxMin })}</Body>
+      <Body muted style={{ marginTop: 4 }}>
+        ⏱ {t('results.range', { min: `${s.travel.some((x) => x.estimated) ? '~' : ''}${s.minMin}`, max: s.maxMin })}
+      </Body>
     </Card>
   );
 }

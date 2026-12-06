@@ -11,14 +11,16 @@ import { useTranslation } from 'react-i18next';
 import { Alert, View } from 'react-native';
 import { useAuth } from '@/lib/auth';
 import { durationLine } from '@/lib/duration';
-import { activityTitle, meetText, declareOrigin, errorMessage, setPlacePreference, setRsvp, type OutingRow } from '@/lib/outings';
+import { useOutingHasNote } from '@/lib/notes';
+import { activityTitle, meetText, declareOrigin, errorMessage, fetchOuting, outingKeys, setPlacePreference, setRsvp, type OutingRow } from '@/lib/outings';
 import { supabase } from '@/lib/supabase';
 import { useFormatWhen } from './Parking';
 import { OutOfAreaNote, outsideArea, PlaceSearch } from './PlaceSearch';
 import { PreferencePicker } from './PreferencePicker';
 import { RespondTimer } from './RespondTimer';
+import { CollapsibleText } from './CollapsibleText';
 import { Sheet } from './Sheet';
-import { Body, Button, Chip, Row } from './ui';
+import { Body, Button, Chip, Row, useTheme } from './ui';
 
 /** Προεπιλεγμένο μέσο από το προφίλ */
 export function useDefaultMode(enabled: boolean) {
@@ -47,7 +49,14 @@ export function InviteResponseSheet({
   onClose,
 }: {
   visible: boolean;
-  outing: Pick<OutingRow, 'id' | 'activity' | 'city' | 'meet_at' | 'respond_by'> & { category?: string | null; meet_day?: string | null; title?: string | null; description?: string | null; duration_minutes?: number | null; ends_at?: string | null };
+  outing: Pick<OutingRow, 'id' | 'activity' | 'city' | 'meet_at' | 'respond_by'> & {
+    category?: string | null;
+    meet_day?: string | null;
+    title?: string | null;
+    description?: string | null;
+    duration_minutes?: number | null;
+    ends_at?: string | null;
+  };
   /** Πόσοι δεν έχουν απαντήσει (για το χρονόμετρο) */
   unanswered?: number;
   /** Χωρίς αφετηρία («Διαλέγω εγώ το μέρος» / «Χωρίς μέρος»): μετά το ✓ τελειώνει */
@@ -64,6 +73,7 @@ export function InviteResponseSheet({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const c = useTheme();
   const when = useFormatWhen();
   const [step, setStep] = useState<'ask' | 'declare'>(row.rsvp === 'going' ? 'declare' : 'ask');
   const [busy, setBusy] = useState<'yes' | 'no' | 'declare' | null>(null);
@@ -72,6 +82,14 @@ export function InviteResponseSheet({
   const [preference, setPreference] = useState<PlacePreference>(row.preference ?? 'fair');
   const defaultMode = useDefaultMode(!row.mode);
   const effectiveMode = mode ?? defaultMode;
+  // Η περιγραφή: αν δεν ήρθε μαζί (π.χ. από την αρχική), τη φέρνουμε
+  const full = useQuery({
+    queryKey: outingKeys.outing(outing.id),
+    enabled: visible && outing.description === undefined,
+    queryFn: () => fetchOuting(outing.id),
+  });
+  const description = outing.description ?? full.data?.description;
+  const hasNote = useOutingHasNote(outing.id, visible && step === 'ask');
 
   async function answer(going: boolean) {
     setBusy(going ? 'yes' : 'no');
@@ -108,10 +126,23 @@ export function InviteResponseSheet({
       {/* ✎ Τίτλος του διοργανωτή (αλλιώς η δραστηριότητα) */}
       <Body style={{ fontSize: 22, fontWeight: '700', textAlign: 'center' }}>{outing.title || activityTitle(t, outing.activity, outing.category)}</Body>
       <Body muted style={{ textAlign: 'center' }}>
-        {[outing.title ? activityTitle(t, outing.activity, outing.category) : null, meetText(t, when, outing), durationLine(t, outing, undefined, false) ? `⏱ ${durationLine(t, outing, undefined, false)}` : null, t(`city.${outing.city}`)].filter(Boolean).join(' · ')}
+        {[
+          outing.title ? activityTitle(t, outing.activity, outing.category) : null,
+          meetText(t, when, outing),
+          durationLine(t, outing, undefined, false) ? `⏱ ${durationLine(t, outing, undefined, false)}` : null,
+          t(`city.${outing.city}`),
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       </Body>
       {venueName ? <Body style={{ textAlign: 'center', fontWeight: '600' }}>📍 {venueName}</Body> : null}
-      {outing.description ? <Body style={{ textAlign: 'center', marginTop: 6 }}>{outing.description}</Body> : null}
+      {/* Μία γραμμή + «…» + τελεία που αναβοσβήνει· πάτημα → ολόκληρη */}
+      {description ? <CollapsibleText id={outing.id} text={description} /> : null}
+      {step === 'ask' && hasNote.data ? (
+        <Body muted style={{ textAlign: 'center', fontSize: 13, marginTop: 4 }}>
+          {t('details.notesLocked')}
+        </Body>
+      ) : null}
       {step === 'ask' ? <RespondTimer respondBy={outing.respond_by} unanswered={unanswered} /> : null}
     </View>
   );
@@ -138,18 +169,31 @@ export function InviteResponseSheet({
       visible={visible}
       title={t('respond.declareTitle')}
       onClose={onClose}
-      footer={<Button title={t('respond.declare')} onPress={declare} loading={busy === 'declare'} disabled={!place || !effectiveMode || outsideArea(outing.city as CityId, place)} />}
+      footer={
+        <Button
+          title={t('respond.declare')}
+          onPress={declare}
+          loading={busy === 'declare'}
+          disabled={!place || !effectiveMode || outsideArea(outing.city as CityId, place)}
+        />
+      }
     >
-      <Body muted style={{ marginBottom: 6 }}>{t('respond.from')}</Body>
+      <Body muted style={{ marginBottom: 6 }}>
+        {t('respond.from')}
+      </Body>
       <PlaceSearch city={outing.city as CityId} value={place} onSelect={setPlace} />
       <OutOfAreaNote city={outing.city as CityId} place={place} />
-      <Body muted style={{ marginTop: 12, marginBottom: 6 }}>{t('respond.how')}</Body>
+      <Body muted style={{ marginTop: 12, marginBottom: 6 }}>
+        {t('respond.how')}
+      </Body>
       <Row>
         {TRANSPORT_MODES.map((m) => (
           <Chip key={m} label={t(`mode.${m}`)} selected={effectiveMode === m} onPress={() => setMode(m)} />
         ))}
       </Row>
-      <Body muted style={{ marginTop: 12, marginBottom: 6 }}>{t('preference.title')}</Body>
+      <Body muted style={{ marginTop: 12, marginBottom: 6 }}>
+        {t('preference.title')}
+      </Body>
       <PreferencePicker value={preference} onChange={setPreference} />
     </Sheet>
   );

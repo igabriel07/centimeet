@@ -6,6 +6,7 @@
  */
 import type { CityId, ParkedSpot, ResolvedPlace } from '@centimeet/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
@@ -123,15 +124,11 @@ export function ParkingSection() {
         <View style={st.handleArea}>
           <View style={[st.handle, { backgroundColor: c.border }]} />
         </View>
-        <Text
-          style={{
-            color: c.text,
-            fontSize: typeScale.title,
-            fontWeight: '700',
-          }}
-        >
-          🅿️ {t('parking.title')}
-        </Text>
+        {/* Εικονίδιο ξεχωριστά (όχι μέσα στο κείμενο) ώστε να κεντράρεται κάθετα με τον τίτλο */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <MaterialCommunityIcons name="alpha-p-box-outline" size={Math.round(typeScale.title * 1.4)} color={c.icon} />
+          <Text style={{ color: c.text, fontSize: typeScale.title, fontWeight: '700' }}>{t('parking.title')}</Text>
+        </View>
       </Pressable>
 
       {collapsed ? null : (

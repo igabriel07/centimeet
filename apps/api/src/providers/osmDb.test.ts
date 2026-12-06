@@ -18,6 +18,10 @@ describe('osmFilter (σύνταξη Overpass πάνω σε ετικέτες)', (
   it('κλειδιά σε εισαγωγικά και [] μέσα σε regex', () => {
     expect(matchesFilter({ amenity: 'cafe', 'diet:vegan': 'only' }, '[amenity=cafe]["diet:vegan"~"yes|only"]')).toBe(true);
     expect(matchesFilter({ amenity: 'nightclub', name: 'Athens Comedy Club' }, '[amenity=nightclub][name~"[Cc]omedy"]')).toBe(true);
+    // αρνητικό regex: ταιριάζει όταν η τιμή δεν ταιριάζει ή λείπει το κλειδί
+    expect(matchesFilter({ amenity: 'restaurant', cuisine: 'greek' }, '[amenity=restaurant][cuisine!~"pizza|burger"]')).toBe(true);
+    expect(matchesFilter({ amenity: 'restaurant' }, '[amenity=restaurant][cuisine!~"pizza|burger"]')).toBe(true);
+    expect(matchesFilter({ amenity: 'restaurant', cuisine: 'burger' }, '[amenity=restaurant][cuisine!~"pizza|burger"]')).toBe(false);
   });
   it('όλα τα φίλτρα των κατηγοριών διαβάζονται', () => {
     for (const fs of [...Object.values(ACTIVITY_OSM), ...Object.values(CATEGORY_OSM)]) {

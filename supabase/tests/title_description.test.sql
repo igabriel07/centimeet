@@ -22,8 +22,10 @@ select public.create_outing('coffee', 'athens', null, null, :'ME', array[:'P']::
                             null, null, null, false, false, null, '   ') as oid2 \gset
 select test.ok((select description from public.outings where id = :'oid2') is null, 'κενή περιγραφή → null');
 
-select test.throws(format($$select public.create_outing('coffee', 'athens', null, null, %L, array[%L]::uuid[], '[]', null, null, null, false, false, null, %L)$$, :'ME', :'P', repeat('x', 501)),
-  '22023', 'περιγραφή > 500 → σφάλμα');
+select test.throws(format($$select public.create_outing('coffee', 'athens', null, null, %L, array[%L]::uuid[], '[]', null, null, null, false, false, null, %L)$$, :'ME', :'P', repeat('x', 2001)),
+  '22023', 'περιγραφή > 2000 → σφάλμα');
+select public.create_outing('coffee', 'athens', p_description => repeat('x', 2000)) is not null as ok \gset
+select test.ok(:'ok', 'περιγραφή 2000 χαρακτήρων: εντάξει');
 
 -- Ο καλεσμένος βλέπει την περιγραφή
 select test.login(:'P');

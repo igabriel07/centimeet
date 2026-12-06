@@ -27,7 +27,7 @@ update public.outings set status = 'cancelled' where id = :'cancelled_food';
 select test.login(:'M');
 set role authenticated;
 select public.create_outing('drinks', 'athens', '2026-11-10T21:00:00Z', null, :'ME', array[:'K']::uuid[], '[]') as declined \gset
-select public.create_outing('cinema', 'athens', '2026-11-12T21:00:00Z', null, :'ME', array[:'K']::uuid[], '[]') as invited \gset
+select public.create_outing('show', 'athens', '2026-11-12T21:00:00Z', null, :'ME', array[:'K']::uuid[], '[]') as invited \gset
 reset role;
 
 select test.login(:'K');

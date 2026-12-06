@@ -1,9 +1,18 @@
 import { z } from 'zod';
-import { ALL_CATEGORIES, isValidCategory, type ActivityCategory } from './categories';
+import { isValidCategory, MAX_CATEGORIES } from './categories';
 import { ACTIVITIES, CITIES, PLACE_PREFERENCES, TRANSPORT_MODES } from './types';
 
-/** Μέγιστο μέγεθος παρέας */
-export const MAX_PARTICIPANTS = 20;
+/**
+ * Οι συναντήσεις ΔΕΝ έχουν όριο ατόμων. Αυτό είναι μόνο τεχνικό ταβάνι για ένα αίτημα
+ * υπολογισμού διαδρομών στο API (προστασία του server από τεράστια αιτήματα).
+ */
+export const MAX_ROUTE_PARTICIPANTS = 500;
+
+/** Μία ή περισσότερες κατηγορίες χωρισμένες με κόμμα (π.χ. 'pizza,sushi'). Το αν ανήκουν στη δραστηριότητα ελέγχεται με refine. */
+export const CategorySelectionSchema = z
+  .string()
+  .max(33 * MAX_CATEGORIES)
+  .regex(/^[a-z_]{1,32}(,[a-z_]{1,32})*$/);
 
 export const LatLngSchema = z.object({
   lat: z.number().min(-90).max(90),
@@ -23,11 +32,11 @@ const SuggestRequestBase = z.object({
   city: z.enum(CITIES),
   activity: z.enum(ACTIVITIES),
   /** Κατηγορία της δραστηριότητας (π.χ. 'pizza' για food) — χωρίς = «Όλα» */
-  category: z.enum(ALL_CATEGORIES as [ActivityCategory, ...ActivityCategory[]]).optional(),
+  category: CategorySelectionSchema.optional(),
   /** ISO ώρα ΣΥΝΑΝΤΗΣΗΣ (άφιξης στο μαγαζί) – προαιρετική. Χωρίς αυτή = «τώρα». */
   departAt: z.iso.datetime({ offset: true }).optional(),
   /** 1 = μόνος σου («βρες μου μαγαζί»): οι προτάσεις είναι γύρω από την αφετηρία σου */
-  participants: z.array(ParticipantSchema).min(1).max(MAX_PARTICIPANTS),
+  participants: z.array(ParticipantSchema).min(1).max(MAX_ROUTE_PARTICIPANTS),
   filters: z
     .object({
       /** Μόνο ανοιχτά την ώρα της συνάντησης (προεπιλογή: true) */
@@ -48,7 +57,7 @@ export const VenuePlanRequestSchema = z.object({
   city: z.enum(CITIES),
   departAt: z.iso.datetime({ offset: true }).optional(),
   venueId: z.string().min(1),
-  participants: z.array(ParticipantSchema).min(1).max(MAX_PARTICIPANTS),
+  participants: z.array(ParticipantSchema).min(1).max(MAX_ROUTE_PARTICIPANTS),
 });
 export type VenuePlanRequest = z.infer<typeof VenuePlanRequestSchema>;
 
@@ -65,7 +74,7 @@ export const AreaVenuesRequestSchema = SuggestRequestBase.extend({
     id: z.string().min(1).max(64),
     label: z.string().max(80),
     center: LatLngSchema,
-    travel: z.array(TravelEstimateSchema).min(1).max(MAX_PARTICIPANTS),
+    travel: z.array(TravelEstimateSchema).min(1).max(MAX_ROUTE_PARTICIPANTS),
   }),
   /** Μαγαζιά που εμφανίζονται ήδη (να μην ξαναβγούν) */
   excludeIds: z.array(z.string().max(300)).max(100).optional(),

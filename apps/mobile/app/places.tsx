@@ -37,7 +37,12 @@ export default function SavedPlacesScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ padding: 20, paddingBottom: 60 }}
+        keyboardShouldPersistTaps="handled"
+      >
         <Body muted>{t('saved.intro')}</Body>
 
         {saved.isLoading ? <ActivityIndicator style={{ marginTop: 24 }} color={c.primary} /> : null}
@@ -61,12 +66,7 @@ export default function SavedPlacesScreen() {
                     {s.address ?? s.name}
                   </Text>
                 </View>
-                <Pressable
-                  onPress={() => remove.mutate(s.id)}
-                  hitSlop={10}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${t('saved.delete')}: ${s.label}`}
-                >
+                <Pressable onPress={() => remove.mutate(s.id)} hitSlop={10} accessibilityRole="button" accessibilityLabel={`${t('saved.delete')}: ${s.label}`}>
                   <Ionicons name="trash-outline" size={20} color={c.danger} />
                 </Pressable>
               </View>
@@ -90,17 +90,16 @@ export default function SavedPlacesScreen() {
         ) : (
           <View style={{ marginTop: 8 }}>
             <Button title={`＋ ${t('saved.addNew')}`} onPress={() => setAdding(true)} disabled={full || saved.isLoading} />
-            {full ? <Body muted style={{ marginTop: 6, textAlign: 'center' }}>{t('saved.full', { n: SAVED_PLACES_MAX })}</Body> : null}
+            {full ? (
+              <Body muted style={{ marginTop: 6, textAlign: 'center' }}>
+                {t('saved.full', { n: SAVED_PLACES_MAX })}
+              </Body>
+            ) : null}
           </View>
         )}
       </ScrollView>
 
-      <SavePlaceSheet
-        visible={!!picked}
-        place={picked}
-        onClose={() => setPicked(undefined)}
-        onSaved={() => setAdding(false)}
-      />
+      <SavePlaceSheet visible={!!picked} place={picked} onClose={() => setPicked(undefined)} onSaved={() => setAdding(false)} />
       <SavePlaceSheet visible={!!editing} existing={editing} onClose={() => setEditing(undefined)} />
     </Screen>
   );

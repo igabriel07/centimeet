@@ -40,14 +40,10 @@ export default function Chat() {
 
     const channel = supabase
       .channel(`conv:${conversationId}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${conversationId}` },
-        (payload) => {
-          const m = payload.new as Message;
-          setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [m, ...prev]));
-        },
-      )
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages', filter: `conversation_id=eq.${conversationId}` }, (payload) => {
+        const m = payload.new as Message;
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [m, ...prev]));
+      })
       .subscribe();
 
     supabase
@@ -107,19 +103,24 @@ export default function Chat() {
       ) : null}
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
         <FlatList
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
           inverted
           data={messages}
           keyExtractor={(m) => m.id}
           contentContainerStyle={{ padding: 16, gap: 6 }}
           renderItem={({ item }) => {
             const mine = item.sender_id === me;
-            if (item.kind === 'system') return <Body muted style={{ textAlign: 'center', fontSize: 13 }}>{systemText(t, me, item.body, item.meta)}</Body>;
+            if (item.kind === 'system')
+              return (
+                <Body muted style={{ textAlign: 'center', fontSize: 13 }}>
+                  {systemText(t, me, item.body, item.meta)}
+                </Body>
+              );
             return (
               <Pressable
                 disabled={mine || !item.sender_id}
-                onLongPress={() =>
-                  item.sender_id && openModerationMenu({ id: item.sender_id, name: t('moderation.thisUser') }, { messageId: item.id })
-                }
+                onLongPress={() => item.sender_id && openModerationMenu({ id: item.sender_id, name: t('moderation.thisUser') }, { messageId: item.id })}
                 style={{
                   alignSelf: mine ? 'flex-end' : 'flex-start',
                   backgroundColor: mine ? c.primary : c.card,
@@ -129,7 +130,9 @@ export default function Chat() {
                   maxWidth: '80%',
                 }}
               >
-                <Body style={{ color: mine ? c.primaryText : c.text }}>{item.body}</Body>
+                <Body keepEmoji style={{ color: mine ? c.primaryText : c.text }}>
+                  {item.body}
+                </Body>
               </Pressable>
             );
           }}

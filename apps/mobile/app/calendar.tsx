@@ -29,6 +29,7 @@ import { useAuth } from '@/lib/auth';
 import { ACTIVITY_EMOJI, activityTitle, errorMessage, fetchOutingHistory, outingKeys } from '@/lib/outings';
 import { useOuting } from '@/store/outing';
 import { radius, space, typeScale } from '@/theme';
+import { PullRefresh } from '@/components/PullRefresh';
 
 type Entry = CalendarEntry<OutingHistoryRow>;
 
@@ -40,10 +41,7 @@ function useLocale() {
 /** Ονόματα ημερών (Δευτέρα πρώτη), π.χ. «Δευ» */
 function useWeekdays() {
   const locale = useLocale();
-  return useMemo(
-    () => Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale, { weekday: 'short' })),
-    [locale],
-  );
+  return useMemo(() => Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale, { weekday: 'short' })), [locale]);
 }
 
 /** «Πέμ 10 Δεκ · 20:00» ή «Πέμ 10 Δεκ · απόψε» */
@@ -183,6 +181,9 @@ export default function CalendarScreen() {
   return (
     <Screen>
       <FlatList
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        refreshControl={<PullRefresh />}
         data={upcoming}
         keyExtractor={(e) => e.row.id}
         ListHeaderComponent={header}
@@ -199,7 +200,13 @@ export default function CalendarScreen() {
           )
         }
       />
-      <DaySheet day={picked} entries={picked ? (byDay.get(Number(picked.slice(8, 10))) ?? []) : []} today={today} onClose={() => setPicked(null)} onCreate={create} />
+      <DaySheet
+        day={picked}
+        entries={picked ? (byDay.get(Number(picked.slice(8, 10))) ?? []) : []}
+        today={today}
+        onClose={() => setPicked(null)}
+        onCreate={create}
+      />
     </Screen>
   );
 }

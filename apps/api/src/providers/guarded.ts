@@ -65,7 +65,7 @@ export class GuardedProvider implements PlacesProvider, RoutingProvider {
 
   // ---------- Places ----------
 
-  searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: ActivityCategory): Promise<Venue[]> {
+  searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: string): Promise<Venue[]> {
     return this.withBudget(
       usesTextSearch(activity, category) ? 'text_search' : 'places_search',
       1,

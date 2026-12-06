@@ -4,7 +4,7 @@
  *    (π.χ. καφέ = πολλά → αναζήτηση + χάρτης · σινεμά = λίγα → αρκεί η λίστα)
  *  - Ή οποιαδήποτε διεύθυνση / πινέζα στον χάρτη / η τοποθεσία μου (PlaceSearch)
  */
-import type { Activity, ActivityCategory, CityId, FixedVenue, LatLng, PlaceSuggestion, PlaceSuggestionKind, Venue } from '@centimeet/shared';
+import type { Activity, CategorySelection, CityId, FixedVenue, LatLng, PlaceSuggestion, PlaceSuggestionKind, Venue } from '@centimeet/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ComponentProps } from 'react';
@@ -68,7 +68,7 @@ export function FixedPlacePicker({
 }: {
   city: CityId;
   activity: Activity;
-  category?: ActivityCategory;
+  category?: CategorySelection;
   value?: FixedVenue;
   onChange: (v: FixedVenue | undefined) => void;
 }) {

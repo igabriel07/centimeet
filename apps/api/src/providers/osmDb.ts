@@ -3,9 +3,28 @@
  * (γεμίζει μηνιαία από το scripts/import-osm-places.ts). €0, χωρίς Google, χωρίς δημόσιο Overpass.
  * Διευθύνσεις (αφετηρίες) από τον geocoder (Photon). Δεδομένα © OpenStreetMap contributors (Venue.fromOsm).
  */
-import { coreCityLabel, joinAddress, walkMinutes, type ActivityCategory, type LatLng, type ParkingOption, type Venue, type VenueActivity } from '@centimeet/shared';
+import { coreCityLabel, joinAddress, parseCategories, walkMinutes, type ActivityCategory, type LatLng, type ParkingOption, type Venue, type VenueActivity } from '@centimeet/shared';
 import { cached, geoKey, type Cache } from '../lib/cache';
-import { ACTIVITY_OSM, CATEGORY_OSM } from './categories';
+import { ACTIVITY_OSM, osmFiltersFor } from './categories';
+
+/** Πολλές κατηγορίες: εναλλάξ ένα από κάθε μία (πίτσα, sushi, πίτσα…), ώστε να μη «φάει» η μία όλη τη λίστα */
+function pickMany(category: string, pick: (filters: string[]) => Venue[]): Venue[] {
+  const parts = parseCategories(category);
+  if (parts.length <= 1) return pick(osmFiltersFor(category));
+  const lists = parts.map((c) => pick(osmFiltersFor(c)));
+  const out: Venue[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; lists.some((l) => i < l.length); i++) {
+    for (const l of lists) {
+      const v = l[i];
+      if (v && !seen.has(v.id)) {
+        seen.add(v.id);
+        out.push(v);
+      }
+    }
+  }
+  return out;
+}
 import { matchesAny } from './osmFilter';
 import type { Geocoder, PlacesProvider } from './types';
 
@@ -85,7 +104,7 @@ export class DbPlaces implements PlacesProvider {
     );
   }
 
-  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: ActivityCategory): Promise<Venue[]> {
+  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: string): Promise<Venue[]> {
     const rows = await this.near(center, radiusM, 'venue');
     const pick = (filters: string[]) =>
       rows
@@ -95,7 +114,7 @@ export class DbPlaces implements PlacesProvider {
         .map(rowToVenue)
         .filter((v): v is Venue => v !== null);
     // Οι ετικέτες cuisine κ.λπ. λείπουν συχνά → αν η κατηγορία δεν βρει τίποτα, όλη η δραστηριότητα
-    let venues = category ? pick(CATEGORY_OSM[category]) : [];
+    let venues = category ? pickMany(category, pick) : [];
     if (!venues.length) venues = pick(ACTIVITY_OSM[activity]);
     venues = venues.slice(0, max);
     await Promise.all(venues.map((v) => this.cache.set(`venue:${v.id}`, v, 24 * 60 * 60)));

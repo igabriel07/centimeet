@@ -6,7 +6,7 @@
  * ⚠️ Τα δεδομένα απαιτούν «© OpenStreetMap contributors» (ODbL) — βλ. Venue.fromOsm.
  */
 import type { ActivityCategory, LatLng, ParkingOption, Venue, VenueActivity } from '@centimeet/shared';
-import { ACTIVITY_OSM, CATEGORY_OSM } from './categories';
+import { ACTIVITY_OSM, osmFiltersFor } from './categories';
 import { cached, geoKey, type Cache } from '../lib/cache';
 import { haversineKm, walkMinutes } from '@centimeet/shared';
 
@@ -142,12 +142,12 @@ export async function osmVenues(
   radiusM: number,
   cache: Cache,
   fetchImpl: typeof fetch = fetch,
-  category?: ActivityCategory,
+  category?: string,
   overpassUrl = DEFAULT_OVERPASS_URL,
 ): Promise<Venue[]> {
   if (category) {
     // Οι ετικέτες cuisine κ.λπ. λείπουν συχνά στο OSM → αν η κατηγορία δεν βρει τίποτα, όλη η δραστηριότητα
-    const byCategory = await overpassVenues(center, CATEGORY_OSM[category], `${activity}:${category}`, radiusM, cache, fetchImpl, overpassUrl);
+    const byCategory = await overpassVenues(center, osmFiltersFor(category), `${activity}:${category}`, radiusM, cache, fetchImpl, overpassUrl);
     if (byCategory.length > 0) return byCategory;
   }
   return overpassVenues(center, ACTIVITY_OSM[activity], activity, radiusM, cache, fetchImpl, overpassUrl);

@@ -1,5 +1,6 @@
 import { Alert, Platform } from 'react-native';
 import i18n from '@/i18n';
+import { stripEmoji } from './icons';
 
 /**
  * Διάλογος επιβεβαίωσης «Άκυρο / <ενέργεια>». Στον browser (όπου το Alert με κουμπιά δεν δουλεύει)
@@ -7,7 +8,7 @@ import i18n from '@/i18n';
  */
 export function confirmAction(opts: { title: string; body?: string; confirm: string; destructive?: boolean; onConfirm: () => void; onCancel?: () => void }) {
   if (Platform.OS === 'web') {
-    if (globalThis.confirm?.([opts.title, opts.body].filter(Boolean).join('\n\n'))) opts.onConfirm();
+    if (globalThis.confirm?.(stripEmoji([opts.title, opts.body].filter(Boolean).join('\n\n')))) opts.onConfirm();
     else opts.onCancel?.();
     return;
   }

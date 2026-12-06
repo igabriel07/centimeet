@@ -8,6 +8,8 @@ import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Vi
 import { AppText as Text, Body, Chip, Row, Screen, useTheme } from '@/components/ui';
 import { APP_INFO } from '@/legal/content';
 import { registerForPush, unregisterPush } from '@/lib/push';
+import { useAuth } from '@/lib/auth';
+import { DEFAULT_PREFS, useMyPrefs, useSetPref } from '@/lib/prefs';
 import { DEFAULT_SETTINGS, useSettings, type LanguagePref, type ThemePref } from '@/lib/settings';
 import { radius, space } from '@/theme';
 
@@ -18,6 +20,10 @@ export default function SettingsScreen() {
   const { t } = useTranslation();
   const c = useTheme();
   const s = useSettings();
+  const { session } = useAuth();
+  const prefs = useMyPrefs();
+  const setPref = useSetPref();
+  const p = prefs.data ?? DEFAULT_PREFS;
 
   const themes: { key: ThemePref; icon: IconName }[] = [
     { key: 'system', icon: 'phone-portrait-outline' },
@@ -47,7 +53,7 @@ export default function SettingsScreen() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 48 }}>
+      <ScrollView showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 20, paddingBottom: 48 }}>
         <Section title={t('settings.appearance')}>
           <View style={[st.segment, { backgroundColor: c.chip }]} accessibilityRole="radiogroup">
             {themes.map(({ key, icon }) => {
@@ -93,6 +99,26 @@ export default function SettingsScreen() {
           </Row>
         </Section>
 
+        {/* Συναντήσεις: ποιοι μπορούν να με βάλουν κατευθείαν (αποθηκεύεται στον λογαριασμό, όχι στη συσκευή) */}
+        {session ? (
+          <Section title={t('settings.meets')}>
+            <ToggleRow
+              icon="person-add-outline"
+              label={t('settings.friendsDirect')}
+              hint={t('settings.friendsDirectHint')}
+              value={p.friendsDirectAdd}
+              onChange={(v) => setPref.mutate({ friendsDirectAdd: v })}
+            />
+            <ToggleRow
+              icon="people-outline"
+              label={t('settings.groupsDirect')}
+              hint={t('settings.groupsDirectHint')}
+              value={p.groupsDirectAdd}
+              onChange={(v) => setPref.mutate({ groupsDirectAdd: v })}
+            />
+          </Section>
+        ) : null}
+
         <Section title={t('settings.privacyPerms')}>
           <ToggleRow
             icon="notifications-outline"
@@ -102,14 +128,32 @@ export default function SettingsScreen() {
             onChange={toggleNotifications}
           />
           {Platform.OS !== 'web' ? (
-            <LinkRow icon="location-outline" label={t('settings.locationPerm')} hint={t('settings.locationPermHint')} onPress={() => Linking.openSettings().catch(() => {})} />
+            <LinkRow
+              icon="location-outline"
+              label={t('settings.locationPerm')}
+              hint={t('settings.locationPermHint')}
+              onPress={() => Linking.openSettings().catch(() => {})}
+            />
           ) : null}
         </Section>
 
         <Section title={t('profile.about')}>
-          <LinkRow icon="document-text-outline" label={t('profile.terms')} onPress={() => router.push({ pathname: '/legal/[doc]', params: { doc: 'terms' } })} />
-          <LinkRow icon="shield-checkmark-outline" label={t('profile.privacy')} onPress={() => router.push({ pathname: '/legal/[doc]', params: { doc: 'privacy' } })} />
-          <LinkRow icon="mail-outline" label={t('menu.contact')} hint={APP_INFO.contactEmail} onPress={() => Linking.openURL(`mailto:${APP_INFO.contactEmail}`).catch(() => {})} />
+          <LinkRow
+            icon="document-text-outline"
+            label={t('profile.terms')}
+            onPress={() => router.push({ pathname: '/legal/[doc]', params: { doc: 'terms' } })}
+          />
+          <LinkRow
+            icon="shield-checkmark-outline"
+            label={t('profile.privacy')}
+            onPress={() => router.push({ pathname: '/legal/[doc]', params: { doc: 'privacy' } })}
+          />
+          <LinkRow
+            icon="mail-outline"
+            label={t('menu.contact')}
+            hint={APP_INFO.contactEmail}
+            onPress={() => Linking.openURL(`mailto:${APP_INFO.contactEmail}`).catch(() => {})}
+          />
           <Hint>{t('settings.osm')}</Hint>
         </Section>
 
@@ -149,7 +193,11 @@ function ToggleRow({ icon, label, hint, value, onChange }: { icon: IconName; lab
       <Ionicons name={icon} size={22} color={c.text} />
       <View style={{ flex: 1 }}>
         <Body style={{ fontWeight: '600' }}>{label}</Body>
-        {hint ? <Body muted style={{ fontSize: 12 }}>{hint}</Body> : null}
+        {hint ? (
+          <Body muted style={{ fontSize: 12 }}>
+            {hint}
+          </Body>
+        ) : null}
       </View>
       <Switch
         value={value}
@@ -170,7 +218,11 @@ function LinkRow({ icon, label, hint, onPress }: { icon: IconName; label: string
       <Ionicons name={icon} size={22} color={c.text} />
       <View style={{ flex: 1 }}>
         <Body style={{ fontWeight: '600' }}>{label}</Body>
-        {hint ? <Body muted style={{ fontSize: 12 }}>{hint}</Body> : null}
+        {hint ? (
+          <Body muted style={{ fontSize: 12 }}>
+            {hint}
+          </Body>
+        ) : null}
       </View>
       <Ionicons name="chevron-forward" size={18} color={c.muted} />
     </Pressable>

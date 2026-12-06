@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -18,6 +19,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { iconize } from '@/lib/icons';
 import { useSettings } from '@/lib/settings';
 import { fonts, palette, radius, space, TABLET_MIN_WIDTH, typeScale, type Colors } from '@/theme';
 
@@ -55,8 +57,17 @@ function withFont(style: StyleProp<TextStyle>): TextStyle {
 }
 
 /** Κείμενο με τη γραμματοσειρά της εφαρμογής (αντί για σκέτο <Text>) */
-export function AppText({ style, ...props }: TextProps) {
-  return <Text {...props} style={withFont(style)} />;
+export function AppText({ style, children, keepEmoji, ...props }: TextProps & { /** Μηνύματα χρηστών: τα emoji μένουν όπως είναι */ keepEmoji?: boolean }) {
+  const st = withFont(style);
+  const c = useTheme();
+  // Πολύχρωμα emoji → μονόχρωμα εικονίδια: σκούρο γκρι δίπλα σε κανονικό κείμενο·
+  // σε έγχρωμο/λευκό κείμενο (π.χ. κουμπιά, επιλεγμένα chips) παίρνουν το χρώμα του κειμένου
+  const iconColor = st.color === undefined || st.color === c.text ? c.icon : undefined;
+  return (
+    <Text {...props} style={st}>
+      {keepEmoji ? children : iconize(children, typeof st.fontSize === 'number' ? st.fontSize : 14, iconColor)}
+    </Text>
+  );
 }
 
 export function Screen({ children, style }: { children?: ReactNode; style?: ViewStyle }) {
@@ -64,9 +75,7 @@ export function Screen({ children, style }: { children?: ReactNode; style?: View
   const { contentMaxWidth, isTablet } = useResponsive();
   return (
     <View style={[{ flex: 1, backgroundColor: c.bg }, style]}>
-      <View style={{ flex: 1, width: '100%', maxWidth: isTablet ? undefined : contentMaxWidth, alignSelf: 'center' }}>
-        {children}
-      </View>
+      <View style={{ flex: 1, width: '100%', maxWidth: isTablet ? undefined : contentMaxWidth, alignSelf: 'center' }}>{children}</View>
     </View>
   );
 }
@@ -86,31 +95,23 @@ export function Body({
   muted,
   style,
   onPress,
+  keepEmoji,
 }: {
   children: ReactNode;
   muted?: boolean;
   style?: StyleProp<TextStyle>;
   onPress?: () => void;
+  keepEmoji?: boolean;
 }) {
   const c = useTheme();
   return (
-    <AppText onPress={onPress} style={[{ color: muted ? c.muted : c.text, fontSize: typeScale.body }, style]}>
+    <AppText onPress={onPress} keepEmoji={keepEmoji} style={[{ color: muted ? c.muted : c.text, fontSize: typeScale.body }, style]}>
       {children}
     </AppText>
   );
 }
 
-export function Card({
-  children,
-  onPress,
-  onLongPress,
-  style,
-}: {
-  children: ReactNode;
-  onPress?: () => void;
-  onLongPress?: () => void;
-  style?: ViewStyle;
-}) {
+export function Card({ children, onPress, onLongPress, style }: { children: ReactNode; onPress?: () => void; onLongPress?: () => void; style?: ViewStyle }) {
   const c = useTheme();
   const content = <View style={[s.card, { backgroundColor: c.card, borderColor: c.border }, style]}>{children}</View>;
   return onPress || onLongPress ? (
@@ -146,10 +147,16 @@ export function Button({
       disabled={disabled || loading}
       style={({ pressed }) => [s.button, { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.85 : 1 }]}
     >
+      {/* Κινητό: πάντα μία γραμμή — αν δεν χωράει (π.χ. μισό πλάτος), μικραίνει λίγο η γραμματοσειρά (στο web δεν υποστηρίζεται: αναδιπλώνεται) */}
       {loading ? (
         <ActivityIndicator color={fg} />
       ) : (
-        <AppText style={{ color: fg, fontWeight: '600', fontSize: typeScale.button }}>{title}</AppText>
+        <AppText
+          style={{ color: fg, fontWeight: '600', fontSize: typeScale.button }}
+          {...(Platform.OS === 'web' ? {} : { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.7 })}
+        >
+          {title}
+        </AppText>
       )}
     </Pressable>
   );

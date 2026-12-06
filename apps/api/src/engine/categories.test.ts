@@ -26,7 +26,7 @@ const req = (p: Partial<SuggestRequest>): SuggestRequest => ({ city: 'athens', a
 /** Mock που καταγράφει τις αναζητήσεις μαγαζιών (δραστηριότητα + κατηγορία) */
 function recording(matrix?: Providers['routing']['matrix']) {
   const mock = new MockProvider();
-  const searches: { activity: VenueActivity; category?: ActivityCategory }[] = [];
+  const searches: { activity: VenueActivity; category?: string }[] = [];
   const providers: Providers = {
     routing: { matrix: matrix ?? mock.matrix.bind(mock), route: mock.route.bind(mock) },
     places: {

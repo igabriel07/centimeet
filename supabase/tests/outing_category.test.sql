@@ -40,9 +40,27 @@ select test.throws(
   format($$update public.outings set activity = 'spot' where id = %L$$, :'pizza'),
   '23514', 'δεν γίνεται «Σημείο» με κατηγορία ούτε με απευθείας update');
 
--- «Θέατρο» + μπουγάτσα στο ενιαίο φαγητό
-select public.create_outing('theater', 'athens', null, null, :'ME', '{}', :'GUESTS', 'standup') as th \gset
-select test.ok((select activity::text || '/' || category from public.my_outings() where id = :'th') = 'theater/standup', '«Θέατρο» με κατηγορία');
+-- «Θέαμα» (σινεμά + θέατρο) + μπουγάτσα στο ενιαίο φαγητό
+select public.create_outing('show', 'athens', null, null, :'ME', '{}', :'GUESTS', 'standup') as th \gset
+select test.ok((select activity::text || '/' || category from public.my_outings() where id = :'th') = 'show/standup', '«Θέαμα» με κατηγορία');
+
+-- Πολλαπλή επιλογή κατηγοριών (λίστα με κόμμα, έως 10)
+select public.create_outing('food', 'athens', null, null, :'ME', '{}', :'GUESTS', 'pizza,sushi,brunch') as multi \gset
+select test.ok((select category from public.outings where id = :'multi') = 'pizza,sushi,brunch', 'πολλές κατηγορίες μαζί');
+select test.throws(
+  format($$select public.create_outing('food', 'athens', null, null, %L, '{}', %L, 'pizza,,sushi')$$, :'ME', :'GUESTS'),
+  '23514', 'κενό στοιχείο στη λίστα απορρίπτεται');
+select test.throws(
+  format($$select public.create_outing('food', 'athens', null, null, %L, '{}', %L, 'a,b,c,d,e,f,g,h,i,j,k')$$, :'ME', :'GUESTS'),
+  '23514', 'πάνω από 10 κατηγορίες απορρίπτονται');
+
+-- Σινεμά/Θέατρο δεν υπάρχουν πια ως δραστηριότητες
+select test.throws(
+  format($$select public.create_outing('cinema', 'athens', null, null, %L, '{}', %L)$$, :'ME', :'GUESTS'),
+  '23514', 'νέα έξοδος «cinema» απορρίπτεται');
+select test.throws(
+  format($$select public.create_outing('theater', 'athens', null, null, %L, '{}', %L)$$, :'ME', :'GUESTS'),
+  '23514', 'νέα έξοδος «theater» απορρίπτεται');
 select public.create_outing('food', 'thessaloniki', null, null, :'ME', '{}', :'GUESTS', 'bougatsa') as boug \gset
 select test.ok((select category from public.outings where id = :'boug') = 'bougatsa', 'φαγητό → μπουγάτσα');
 
@@ -62,6 +80,6 @@ reset role;
 
 -- Ειδοποίηση πρόσκλησης για «Σημείο»
 select test.ok(public._activity_label('spot') = 'συνάντηση', 'κείμενο ειδοποίησης για «Σημείο»');
-select test.ok(public._activity_label('theater') = 'θέατρο', 'κείμενο ειδοποίησης για «Θέατρο»');
+select test.ok(public._activity_label('show') = 'θέαμα', 'κείμενο ειδοποίησης για «Θέαμα»');
 
 \echo 'Κατηγορίες & «Σημείο» ✅'

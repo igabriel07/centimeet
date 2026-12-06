@@ -22,7 +22,6 @@ export default function Profile() {
 
   const profile = useMyProfile();
 
-
   /** Απαιτείται από App Store & Google Play: οριστική διαγραφή μέσα από την εφαρμογή */
   function confirmDelete() {
     Alert.alert(t('profile.deleteTitle'), t('profile.deleteBody'), [
@@ -52,7 +51,7 @@ export default function Profile() {
 
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
+      <ScrollView showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 20, paddingBottom: 40 }}>
         <View style={{ alignItems: 'center', gap: 6, marginBottom: 8 }}>
           <Avatar name={profile.data?.display_name} url={profile.data?.avatar_url} seed={me} size={88} />
           <H1>{profile.data?.display_name ?? t('profile.guest')}</H1>

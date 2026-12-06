@@ -25,7 +25,9 @@ export default function Results() {
   if (!primaryArea) {
     return (
       <Screen>
-        <Body muted style={{ padding: 16 }}>{t('results.empty')}</Body>
+        <Body muted style={{ padding: 16 }}>
+          {t('results.empty')}
+        </Body>
       </Screen>
     );
   }
@@ -39,7 +41,7 @@ export default function Results() {
   const list = isSpot ? (
     <SpotList areas={suggestions.areas} estimated={!!notices.estimatedTimes} />
   ) : (
-    <ScrollView contentContainerStyle={{ padding: 16 }}>
+    <ScrollView showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 16 }}>
       {notices.estimatedTimes || notices.basicVenues ? (
         <Card>
           {notices.estimatedTimes ? <Body muted>ℹ️ {t('results.estimatedTimes')}</Body> : null}
@@ -52,7 +54,11 @@ export default function Results() {
         <Body muted style={{ marginBottom: 10 }}>
           {solo
             ? t('results.areaSummarySolo', { radius: primaryArea.radiusM })
-            : t('results.areaSummary', { min: `${tilde(anyEstimated(primaryArea.travel))}${primaryArea.minMin}`, max: primaryArea.maxMin, radius: primaryArea.radiusM })}
+            : t('results.areaSummary', {
+                min: `${tilde(anyEstimated(primaryArea.travel))}${primaryArea.minMin}`,
+                max: primaryArea.maxMin,
+                radius: primaryArea.radiusM,
+              })}
         </Body>
       ) : null}
       {suggestions.primary.map((s) => (
@@ -65,9 +71,7 @@ export default function Results() {
             📍 {a.label} · <Body muted>{t('results.range', { min: `${tilde(anyEstimated(a.travel))}${a.minMin}`, max: a.maxMin })}</Body>
           </Body>
           {a.hasVenues ? (
-            suggestions.alternatives
-              .filter((s) => s.areaId === a.id)
-              .map((s) => <VenueCard key={s.venue.id} s={s} groupSize={people.length} />)
+            suggestions.alternatives.filter((s) => s.areaId === a.id).map((s) => <VenueCard key={s.venue.id} s={s} groupSize={people.length} />)
           ) : (
             <AreaLoader area={a} />
           )}
@@ -150,7 +154,7 @@ function SpotList({ areas, estimated }: { areas: SuggestionArea[]; estimated: bo
   const { t } = useTranslation();
   const [primary, ...others] = [...areas].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
   return (
-    <ScrollView contentContainerStyle={{ padding: 16 }}>
+    <ScrollView showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 16 }}>
       {estimated ? (
         <Card>
           <Body muted>ℹ️ {t('results.estimatedTimes')}</Body>
@@ -191,7 +195,11 @@ function SpotCard({ area }: { area: SuggestionArea }) {
           <Row key={x.participantId} style={{ justifyContent: 'space-between', flexWrap: 'nowrap' }}>
             <Body style={{ flexShrink: 1 }}>{name(x.participantId)}</Body>
             <Body muted>
-              {t('results.personTrip', { min: `${tilde(x.estimated)}${x.durationMin}`, km: x.distanceKm, cost: x.costEur > 0 ? ` · ${x.costEur.toFixed(2)}€` : '' })}
+              {t('results.personTrip', {
+                min: `${tilde(x.estimated)}${x.durationMin}`,
+                km: x.distanceKm,
+                cost: x.costEur > 0 ? ` · ${x.costEur.toFixed(2)}€` : '',
+              })}
             </Body>
           </Row>
         ))}

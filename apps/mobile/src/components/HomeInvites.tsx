@@ -29,7 +29,11 @@ export function HomeInvites({ rows, saved, onChanged }: { rows: MyOutingRow[]; s
   return (
     <View style={{ marginTop: 24 }}>
       <H1>{t('homeInvites.title')}</H1>
-      <InviteTabBar tab={tab} counts={{ answer: tabs.answer.length, going: tabs.going.length, sent: tabs.sent.length, saved: tabs.saved.length }} onChange={setPicked} />
+      <InviteTabBar
+        tab={tab}
+        counts={{ answer: tabs.answer.length, going: tabs.going.length, sent: tabs.sent.length, saved: tabs.saved.length }}
+        onChange={setPicked}
+      />
 
       {!list.length ? (
         <Body muted style={{ marginTop: 14, textAlign: 'center' }}>
@@ -117,8 +121,9 @@ function InviteTabBar({ tab, counts, onChange }: { tab: InviteTab; counts: Recor
   return (
     // Κυλάει οριζόντια όταν δεν χωράνε (μικρά κινητά)
     <ScrollView
-      horizontal
+      showsVerticalScrollIndicator={false}
       showsHorizontalScrollIndicator={false}
+      horizontal
       style={[st.bar, { borderBottomColor: c.border }]}
       contentContainerStyle={{ flexGrow: 1 }}
       accessibilityRole="tablist"
@@ -167,7 +172,6 @@ const st = StyleSheet.create({
   underline: { height: 3, borderRadius: 2, alignSelf: 'stretch', marginHorizontal: 12, marginBottom: -StyleSheet.hairlineWidth },
 });
 
-
 /** «🥧 Μπουγάτσα» → μεγάλο εικονίδιο (κατηγορίας ή δραστηριότητας) + κείμενο */
 function titleParts(t: (k: string) => string, o: MyOutingRow) {
   const full = activityTitle(t, o.activity, o.category);
@@ -189,24 +193,24 @@ function ReceivedCard({ o, onPress, onChanged }: { o: MyOutingRow; onPress: () =
     ? { text: t('homeInvites.tapToAnswer'), color: c.primary }
     : o.status === 'decided'
       ? { text: `✓ ${t('decide.decidedTitle')}`, color: c.good }
-    : fixed
-      ? { text: `✓ ${t('homeInvites.going')} · ${t('fixed.goingProgress', { going: o.going_count ?? 0, total: o.total_count })}`, color: c.muted }
-      : !o.my_declared
-      ? { text: `⏳ ${t('outing.waitingForYou')}`, color: c.primary }
-      : { text: `✓ ${t('homeInvites.going')} · ${t('outing.progress', { declared: o.declared_count, total: o.total_count })}`, color: c.muted };
+      : fixed
+        ? { text: `✓ ${t('homeInvites.going')} · ${t('fixed.goingProgress', { going: o.going_count ?? 0, total: o.total_count })}`, color: c.muted }
+        : !o.my_declared
+          ? { text: `⏳ ${t('outing.waitingForYou')}`, color: c.primary }
+          : { text: `✓ ${t('homeInvites.going')} · ${t('outing.progress', { declared: o.declared_count, total: o.total_count })}`, color: c.muted };
   return (
     <Card onPress={onPress} style={isNew ? { borderColor: c.primary, borderWidth: 2 } : undefined}>
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
         <Text style={{ fontSize: 28 }}>{titleParts(t, o).icon}</Text>
         <View style={{ flex: 1 }}>
-          <Body muted style={{ fontSize: 13 }}>{t('respond.invitedBy', { name: o.organizer_name ?? '?' })}</Body>
-          <Body style={{ fontWeight: '700', fontSize: 16 }}>
-            {o.title ?? titleParts(t, o).text}
+          <Body muted style={{ fontSize: 13 }}>
+            {t('respond.invitedBy', { name: o.organizer_name ?? '?' })}
           </Body>
-          <Body muted style={{ fontSize: 13 }}>{whenCity(t, when, o)}</Body>
-          {o.venue_name ? (
-            <Body style={{ fontSize: 13, fontWeight: '600' }}>📍 {o.venue_name}</Body>
-          ) : null}
+          <Body style={{ fontWeight: '700', fontSize: 16 }}>{o.title ?? titleParts(t, o).text}</Body>
+          <Body muted style={{ fontSize: 13 }}>
+            {whenCity(t, when, o)}
+          </Body>
+          {o.venue_name ? <Body style={{ fontSize: 13, fontWeight: '600' }}>📍 {o.venue_name}</Body> : null}
           <Body style={{ marginTop: 4, fontSize: 13, fontWeight: '600', color: status.color }}>{status.text}</Body>
           <RespondTimer compact respondBy={o.respond_by} unanswered={o.unanswered_count ?? 0} />
         </View>
@@ -233,19 +237,17 @@ function SentCard({ o, onChanged }: { o: MyOutingRow; onChanged: () => void }) {
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
         <Text style={{ fontSize: 28 }}>{titleParts(t, o).icon}</Text>
         <View style={{ flex: 1 }}>
-          <Body style={{ fontWeight: '700', fontSize: 16 }}>
-            {o.title ?? titleParts(t, o).text}
+          <Body style={{ fontWeight: '700', fontSize: 16 }}>{o.title ?? titleParts(t, o).text}</Body>
+          <Body muted style={{ fontSize: 13 }}>
+            {whenCity(t, when, o)}
           </Body>
-          <Body muted style={{ fontSize: 13 }}>{whenCity(t, when, o)}</Body>
-          {o.venue_name ? (
-            <Body style={{ fontSize: 13, fontWeight: '600' }}>📍 {o.venue_name}</Body>
-          ) : null}
+          {o.venue_name ? <Body style={{ fontSize: 13, fontWeight: '600' }}>📍 {o.venue_name}</Body> : null}
           <Body style={{ marginTop: 4, fontSize: 13, fontWeight: '600', color: waitingOthers ? c.muted : c.primary }}>
             {noOrigins(o)
               ? `${(o.unanswered_count ?? 0) > 0 ? '⏳' : '✓'} ${t('fixed.goingProgress', { going: o.going_count ?? 0, total: o.total_count })}`
               : o.status === 'collecting'
-              ? `${waitingOthers ? '⏳' : '✓'} ${t('outing.progress', { declared: o.declared_count, total: o.total_count })}`
-              : t(`history.status.${o.status}`)}
+                ? `${waitingOthers ? '⏳' : '✓'} ${t('outing.progress', { declared: o.declared_count, total: o.total_count })}`
+                : t(`history.status.${o.status}`)}
           </Body>
           <RespondTimer compact respondBy={o.respond_by} unanswered={o.unanswered_count ?? 0} />
         </View>
