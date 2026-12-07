@@ -1455,7 +1455,7 @@ function InvitedPeek({ me, visible }: { me?: string; visible: boolean }) {
   if (!visible || !rows.length) return null;
   return (
     <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center', padding: space.xl }}>
-      <BlurBackdrop />
+      <BlurBackdrop inPage inPageOverlay="rgba(0,0,0,0.45)" />
       <View style={{ backgroundColor: c.card, borderRadius: 16, padding: space.lg, maxHeight: '85%', width: '100%', maxWidth: 420, alignSelf: 'center' }}>
         <Body style={{ fontWeight: '700', marginBottom: 6 }}>{t('invite.invited', { count: total })}</Body>
         <View style={{ overflow: 'hidden', flexShrink: 1 }}>
