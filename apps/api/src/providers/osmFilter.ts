@@ -73,3 +73,18 @@ export function matchesFilter(tags: Record<string, string>, filter: string): boo
 }
 
 export const matchesAny = (tags: Record<string, string>, filters: string[]) => filters.some((f) => matchesFilter(tags, f));
+
+/** Προ-φίλτρο για τη βάση (places_near p_any): από κάθε φίλτρο η πρώτη συνθήκη — «κλειδί=τιμή» ή απλώς «υπάρχει το κλειδί».
+ *  null = δεν γίνεται (κάποιο φίλτρο δεν διαβάζεται) → χωρίς προ-φίλτρο. */
+export function prefilterOf(filters: string[]): { k: string; v?: string }[] | null {
+  const out = new Map<string, { k: string; v?: string }>();
+  for (const f of filters) {
+    const first = parseFilter(f)?.[0];
+    if (!first) return null;
+    const item = first.op === '=' ? { k: first.key, v: first.value } : { k: first.key };
+    out.set(JSON.stringify(item), item);
+  }
+  // «υπάρχει το κλειδί» καλύπτει και κάθε «κλειδί=τιμή» του ίδιου κλειδιού
+  const keysOnly = new Set([...out.values()].filter((x) => x.v === undefined).map((x) => x.k));
+  return [...out.values()].filter((x) => x.v === undefined || !keysOnly.has(x.k));
+}

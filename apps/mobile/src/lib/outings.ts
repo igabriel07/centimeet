@@ -77,6 +77,8 @@ export const ACTIVITY_EMOJI: Record<Activity, string> = {
   food: '🍽️',
   drinks: '🍸',
   show: '🎟️',
+  play: '🎲',
+  sport: '⚽',
 };
 
 /** Τα σφάλματα του Supabase είναι απλά αντικείμενα με message, όχι πάντα Error */

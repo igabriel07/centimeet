@@ -4,7 +4,7 @@ import { MemoryCache } from '../lib/cache';
 import { CATEGORY_OSM, ACTIVITY_OSM } from './categories';
 import { MockProvider } from './mock';
 import { DbPlaces, GEOCODER_TIMEOUT_MS, rowToVenue, type PlaceRow, type SearchRow } from './osmDb';
-import { matchesAny, matchesFilter, parseFilter } from './osmFilter';
+import { matchesAny, matchesFilter, parseFilter, prefilterOf } from './osmFilter';
 import { loadEnv } from '../env';
 import { buildProviders } from '../server';
 import { MemoryUsageStore } from '../lib/usage';
@@ -28,6 +28,14 @@ describe('osmFilter (σύνταξη Overpass πάνω σε ετικέτες)', (
     for (const fs of [...Object.values(ACTIVITY_OSM), ...Object.values(CATEGORY_OSM)]) {
       for (const f of fs) expect(parseFilter(f), f).not.toBeNull();
     }
+  });
+  it('προ-φίλτρο για τη βάση: κλειδί=τιμή ή «υπάρχει το κλειδί»', () => {
+    expect(prefilterOf(['[amenity=cinema]', '[amenity=theatre]'])).toEqual([
+      { k: 'amenity', v: 'cinema' },
+      { k: 'amenity', v: 'theatre' },
+    ]);
+    expect(prefilterOf(ACTIVITY_OSM.sport)).toEqual([{ k: 'leisure' }, { k: 'sport' }]);
+    expect(prefilterOf(['[amenity'])).toBeNull();
   });
   it('χαλασμένο φίλτρο → δεν ταιριάζει τίποτα', () => {
     expect(matchesAny({ amenity: 'cafe' }, ['amenity=cafe', '[amenity'])).toBe(false);
@@ -88,8 +96,10 @@ describe('DbPlaces (πίνακας osm_places)', () => {
     const { fetchImpl, calls } = fakeDb(rows);
     const p = new DbPlaces('http://db', 'k', new MemoryCache(), new MockProvider(), fetchImpl);
     await p.searchVenues({ lat: 37.97, lng: 23.73 }, 'coffee', 1000, 10);
-    await p.searchVenues({ lat: 37.97, lng: 23.73 }, 'food', 1000, 10);
+    await p.searchVenues({ lat: 37.97, lng: 23.73 }, 'coffee', 1000, 5);
     expect(calls.filter((c) => c.fn === 'places_near').length).toBe(1);
+    // Προ-φίλτρο στη βάση: μόνο καφέ (όχι τα 1.500 πιο κοντινά μέρη κάθε είδους)
+    expect(calls[0]!.body.p_any).toEqual([{ k: 'amenity', v: 'cafe' }]);
     expect((await p.getVenue('osm:node/1'))?.name).toBe('Καφέ Α');
     expect(calls.some((c) => c.fn === 'place_by_id')).toBe(false);
   });

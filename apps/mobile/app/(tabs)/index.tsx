@@ -46,6 +46,9 @@ export default function OutingsHome() {
 
   /** Πάτημα σε δραστηριότητα: με κατηγορίες → pop-up επιλογής, αλλιώς (π.χ. «Σημείο») κατευθείαν */
   const [picking, setPicking] = useState<Activity | null>(null);
+  // Αυξάνεται σε κάθε pull-to-refresh → τα κουτάκια δραστηριοτήτων γυρνάνε στην αρχή
+  const [tilesReset, setTilesReset] = useState(0);
+  const resetTiles = useCallback(() => setTilesReset((n) => n + 1), []);
   const onActivity = (a: Activity) => (categoriesFor(a).length ? setPicking(a) : start(a));
 
   return (
@@ -53,13 +56,13 @@ export default function OutingsHome() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         showsHorizontalScrollIndicator={false}
-        refreshControl={<PullRefresh />}
+        refreshControl={<PullRefresh onRefreshExtra={resetTiles} />}
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: 20, paddingTop: 16 }}
       >
         {/* «Πού πάμε;» σε μία μικρή σειρά — περισσότερος χώρος για «Οι έξοδοί μου» */}
         <Body style={{ fontWeight: '700', fontSize: 17 }}>{t('wizard.whatFor')}</Body>
-        <ActivityTiles onPress={onActivity} />
+        <ActivityTiles onPress={onActivity} resetKey={tilesReset} />
 
         {/* Ενεργές προσκλήσεις (με λογαριασμό) */}
         {me && mine.data ? <HomeInvites rows={mine.data} saved={saved.data ?? []} onChanged={() => refetch()} /> : null}

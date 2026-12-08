@@ -26,6 +26,8 @@ const NAMES: Record<VenueActivity, string[]> = {
   food: ['Ταβέρνα Η Μέση', 'Μεζεδοπωλείο', 'Το Στέκι', 'Ψησταριά', 'Τρατορία', 'Ουζερί', 'Μαγειρείο', 'Σουβλάκι'],
   drinks: ['Bar Κέντρο', 'Αυλή', 'Ταράτσα', 'Speakeasy', 'Κρασοπουλειό', 'Pub', 'Cocktail Room', 'Μπυραρία'],
   show: ['Σινεμά Αστέρι', 'Θέατρο Μέσης', 'Θερινός Κήπος', 'Σκηνή Κέντρο', 'Cineplex Μέσης', 'Black Box'],
+  play: ['Escape Μέσης', 'Bowling Center', 'Billiards Club', 'Game Zone', 'The Box', 'Arcade Μέσης'],
+  sport: ['Γήπεδα 5x5 Μέσης', 'Αθλητικό Κέντρο', 'Τένις Club', 'Padel Μέσης', 'Κλειστό Γυμναστήριο', 'Climbing Wall'],
 };
 
 /** Ονόματα ανά κατηγορία (όπου λείπουν: της δραστηριότητας με την κατηγορία δίπλα) */
@@ -42,7 +44,9 @@ const CATEGORY_NAMES: Partial<Record<ActivityCategory, string[]>> = {
   bougatsa: ['Μπουγάτσα Μέσης', 'Μπουγατσατζίδικο', 'Η Σερραϊκή', 'Μπουγάτσα Κρέμα'],
   brunch: ['Brunch Club', 'Eggs & Co', 'Sunday Table'],
   pastry: ['Ζαχαροπλαστείο', 'Cake Shop', 'Γλυκά Μέσης'],
-  standup: ['Comedy Club', 'Stand-up Stage', 'Γέλιο Live'],
+  live_party: ['Block Μέσης', 'Live Stage', 'Club Κέντρο'],
+  escape_room: ['Escape Μέσης', 'The Box', 'Trapped', 'Clue Room'],
+  football: ['Γήπεδα 5x5 Μέσης', 'Soccer Park', 'Γήπεδο Κέντρου'],
 };
 
 /** Ωράρια ανά είδος: [άνοιγμα, κλείσιμο] — κλείσιμο < άνοιγμα = την επόμενη μέρα */
@@ -51,6 +55,8 @@ const HOURS: Record<VenueActivity, [number, number]> = {
   food: [12, 1],
   drinks: [19, 3],
   show: [17, 1],
+  play: [12, 0],
+  sport: [8, 23],
 };
 
 /** Μαγαζιά που «υπάρχουν» σε ακτίνα 1 km γύρω από κάθε σημείο του πλέγματος */
@@ -134,9 +140,7 @@ export class MockProvider implements PlacesProvider, RoutingProvider {
 
   async searchParking(center: LatLng): Promise<ParkingOption[]> {
     const loc = { lat: center.lat + 0.002, lng: center.lng - 0.001 };
-    return [
-      { id: 'mock_park_1', name: 'Parking Δοκιμής', location: loc, walkMin: walkMinutes(center, loc), kind: 'private', source: 'google' },
-    ];
+    return [{ id: 'mock_park_1', name: 'Parking Δοκιμής', location: loc, walkMin: walkMinutes(center, loc), kind: 'private', source: 'google' }];
   }
 
   async autocomplete(input: string) {

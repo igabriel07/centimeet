@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { ACTIVITY_CATEGORIES, ALL_CATEGORIES, CATEGORY_EMOJI, CATEGORY_GROUPS, categoriesFor, groupOf, isValidCategory, joinCategories, parseCategories, topCategoriesFor } from './categories';
+import {
+  ACTIVITY_CATEGORIES,
+  ALL_CATEGORIES,
+  CATEGORY_EMOJI,
+  CATEGORY_GROUPS,
+  categoriesFor,
+  groupOf,
+  isValidCategory,
+  joinCategories,
+  parseCategories,
+  topCategoriesFor,
+} from './categories';
 import { compareSpotKeys, spotRankKey } from './fairness';
 import { AreaVenuesRequestSchema, SuggestRequestSchema } from './schemas';
 import { ACTIVITIES, isVenueActivity, type TravelEstimate } from './types';
@@ -54,10 +65,17 @@ describe('κατηγορίες', () => {
     expect(ACTIVITIES).toContain('show');
     expect(ACTIVITIES).not.toContain('cinema');
     expect(ACTIVITIES).not.toContain('theater');
-    expect(topCategoriesFor('show')).toEqual(['cinema', 'theater']);
+    expect(topCategoriesFor('show')).toEqual(['cinema', 'theater', 'concert_halls', 'live_party']);
     expect(CATEGORY_GROUPS.cinema).toEqual(['indoor', 'summer']);
-    expect(CATEGORY_GROUPS.theater).toEqual(['stage', 'standup', 'open_air', 'kids']);
-    expect(isValidCategory('show', 'standup')).toBe(true);
+    expect(CATEGORY_GROUPS.theater).toEqual(['stage', 'open_air', 'kids']);
+    expect(isValidCategory('show', 'stage')).toBe(true);
+    expect(isValidCategory('show', 'standup')).toBe(false); // καταργήθηκε (όχι μόνιμοι χώροι)
+  });
+  it('Παιχνίδι & Άθληση', () => {
+    expect(isValidCategory('play', 'escape_room,bowling')).toBe(true);
+    expect(isValidCategory('sport', 'football,tennis')).toBe(true);
+    expect(isValidCategory('sport', 'escape_room')).toBe(false);
+    expect(topCategoriesFor('sport')).toEqual(['football', 'basketball', 'tennis', 'climbing', 'beach_volley']);
     expect(isValidCategory('show', 'pizza')).toBe(false);
   });
   it('το ποτό δεν έχει πια μπύρα', () => {

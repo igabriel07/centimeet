@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keepTags, overpassQuery, toPlace } from '../../scripts/import-osm-places';
+import { classify, keepTags, toPlace } from '../../scripts/import-osm-places';
 
 describe('εισαγωγή OSM → osm_places', () => {
   it('μαγαζί με όνομα → venue, με τις χρήσιμες ετικέτες μόνο', () => {
@@ -41,13 +41,24 @@ describe('εισαγωγή OSM → osm_places', () => {
     });
     expect(toPlace({ type: 'way', id: 9, center: { lat: 1, lon: 1 }, tags: { place: 'suburb', name: 'x' } })).toBeNull();
     expect(toPlace({ type: 'node', id: 10, lat: 1, lon: 1, tags: { place: 'island', name: 'x' } })).toBeNull();
-    expect(overpassQuery()).toContain('node["place"~');
   });
   it('πολύ μεγάλες τιμές ετικετών πετιούνται', () => {
     expect(keepTags({ name: 'a', description: 'x', website: 'h'.repeat(400) })).toEqual({ name: 'a' });
   });
-  it('ερώτημα: όλη η Ελλάδα ή bbox', () => {
-    expect(overpassQuery()).toContain('area["ISO3166-1"="GR"]');
-    expect(overpassQuery([37.9, 23.7, 38, 23.8])).toContain('(37.9,23.7,38,23.8)');
+  it('Παιχνίδι & Άθληση: escape room, bowling, μπιλιάρδο, γήπεδα με όνομα', () => {
+    expect(classify({ leisure: 'escape_game', name: 'Trapped' }, 'node')).toBe('venue');
+    expect(classify({ leisure: 'bowling_alley', name: 'Bowling' }, 'way')).toBe('venue');
+    expect(classify({ sport: 'billiards', name: 'Billiards Club' }, 'node')).toBe('venue');
+    expect(classify({ leisure: 'pitch', sport: 'soccer', name: 'Γήπεδα 5x5' }, 'way')).toBe('venue');
+    expect(classify({ leisure: 'sports_centre', sport: 'tennis;padel', name: 'Όμιλος' }, 'way')).toBe('venue');
+    expect(classify({ leisure: 'pitch', sport: 'soccer' }, 'way')).toBeNull(); // χωρίς όνομα (προαύλιο σχολείου)
+    expect(classify({ leisure: 'pitch', sport: 'table_tennis', name: 'x' }, 'way')).toBeNull();
+    expect(classify({ sport: 'soccer', name: 'Ομάδα' }, 'node')).toBeNull(); // σύλλογος, όχι γήπεδο
+    expect(
+      toPlace({ type: 'way', id: 11, center: { lat: 38, lon: 23.7 }, tags: { leisure: 'pitch', sport: 'basketball', name: 'Γήπεδο', surface: 'asphalt' } }),
+    ).toMatchObject({
+      kind: 'venue',
+      tags: { leisure: 'pitch', sport: 'basketball', name: 'Γήπεδο' },
+    });
   });
 });

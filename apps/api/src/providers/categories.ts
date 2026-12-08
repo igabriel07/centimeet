@@ -18,6 +18,8 @@ export const ACTIVITY_GOOGLE: Record<VenueActivity, { types: string[] }> = {
   food: { types: ['restaurant'] },
   drinks: { types: ['bar', 'pub', 'wine_bar'] },
   show: { types: ['movie_theater', 'performing_arts_theater'] },
+  play: { types: ['bowling_alley', 'amusement_center'] },
+  sport: { types: ['sports_complex', 'athletic_field', 'sports_club'] },
 };
 
 export const CATEGORY_GOOGLE: Record<ActivityCategory, GoogleSearch> = {
@@ -62,9 +64,11 @@ export const CATEGORY_GOOGLE: Record<ActivityCategory, GoogleSearch> = {
   // θέατρο
   theater: { types: ['performing_arts_theater'] },
   stage: { types: ['performing_arts_theater'] },
-  standup: { text: 'stand up comedy' },
   open_air: { text: 'θερινό θέατρο' },
   kids: { text: 'παιδικό θέατρο' },
+  // μουσική
+  concert_halls: { text: 'μέγαρο μουσικής' },
+  live_party: { text: 'live music venue' },
   // φαγητό: γλυκά
   pastry: { types: ['dessert_shop', 'confectionery'] },
   icecream: { types: ['ice_cream_shop'] },
@@ -76,6 +80,17 @@ export const CATEGORY_GOOGLE: Record<ActivityCategory, GoogleSearch> = {
   bougatsa: { text: 'μπουγάτσα' },
   pancakes: { text: 'pancakes' },
   bakery: { types: ['bakery'] },
+  // παιχνίδι
+  escape_room: { text: 'escape room' },
+  bowling: { types: ['bowling_alley'] },
+  billiards: { text: 'μπιλιάρδο' },
+  games: { types: ['amusement_center'] },
+  // άθληση
+  football: { text: 'γήπεδο ποδοσφαίρου 5x5' },
+  basketball: { text: 'γήπεδο μπάσκετ' },
+  tennis: { text: 'tennis padel' },
+  climbing: { text: 'climbing gym' },
+  beach_volley: { text: 'beach volley' },
 };
 
 /**
@@ -92,11 +107,44 @@ export function googleSearchFor(activity: VenueActivity, category?: string): Goo
 
 export const usesTextSearch = (activity: VenueActivity, category?: string) => 'text' in googleSearchFor(activity, category);
 
+/** Γήπεδο ή αθλητικό κέντρο (όχι π.χ. σχολείο με ετικέτα sport) */
+const FIELD = '[leisure~"^(pitch|sports_centre)$"]';
+/** Μουσική. Τα μέγαρα είναι συνήθως «θέατρο» με είδος φιλαρμονική/αίθουσα συναυλιών. Live & Party: πολυχώροι
+ *  (Κύτταρο, Floyd = music_venue · Block 33, Gagarin = nightclub) και μπαρ με ζωντανή μουσική. */
+const MUSIC_OSM = {
+  concert_halls: [
+    '[amenity=concert_hall]',
+    '[amenity=theatre]["theatre:genre"~"philharmonic|concert|opera|music"]',
+    '[amenity=theatre]["theatre:type"~"concert_hall"]',
+    // π.χ. το Μέγαρο Μουσικής Θεσσαλονίκης είναι σκέτο «θέατρο» στο OSM
+    '[amenity=theatre][name~"Μέγαρο Μουσικής|ΜΕΓΑΡΟ ΜΟΥΣΙΚΗΣ|[Cc]oncert [Hh]all"]',
+  ],
+  // Πρώτη συνθήκη πάντα «κλειδί=τιμή» (προ-φίλτρο της βάσης, βλ. prefilterOf)
+  live_party: ['[amenity=music_venue]', '[amenity=nightclub]', '[live_music=yes][amenity~"^(bar|pub|cafe|music_venue|nightclub)$"]'],
+};
+const PLAY_OSM = {
+  escape_room: ['[leisure=escape_game]'],
+  bowling: ['[leisure=bowling_alley]', '[sport~"^(bowling|10pin|9pin)$"]'],
+  billiards: ['[sport~"billiards|snooker|^pool$"]'],
+  // arcade, karting, paintball/airsoft, mini golf, trampoline
+  games: ['[leisure=amusement_arcade]', '[leisure=miniature_golf]', '[leisure=trampoline_park]', '[sport~"karting|paintball|airsoft"]'],
+};
+const SPORT_OSM = {
+  football: [`${FIELD}[sport~"soccer"]`],
+  basketball: [`${FIELD}[sport~"basketball"]`],
+  // τένις & padel (όχι επιτραπέζιο)
+  tennis: [`${FIELD}[sport~"(^|;)(tennis|padel)(;|$)"]`, '[sport~"^padel$"]'],
+  climbing: ['[sport=climbing][leisure~"^(sports_centre|fitness_centre|pitch)$"]'],
+  beach_volley: ['[sport~"beachvolleyball|beach_volleyball"]'],
+};
+
 export const ACTIVITY_OSM: Record<VenueActivity, string[]> = {
   coffee: ['[amenity=cafe]'],
   food: ['[amenity=restaurant]', '[amenity=fast_food]'],
   drinks: ['[amenity=bar]', '[amenity=pub]'],
-  show: ['[amenity=cinema]', '[amenity=theatre]'],
+  show: ['[amenity=cinema]', '[amenity=theatre]', ...MUSIC_OSM.concert_halls, ...MUSIC_OSM.live_party],
+  play: [...PLAY_OSM.escape_room, ...PLAY_OSM.bowling, ...PLAY_OSM.billiards, ...PLAY_OSM.games],
+  sport: [...SPORT_OSM.football, ...SPORT_OSM.basketball, ...SPORT_OSM.tennis, ...SPORT_OSM.climbing, ...SPORT_OSM.beach_volley],
 };
 
 const EAT = '[amenity~"^(restaurant|fast_food)$"]';
@@ -120,7 +168,6 @@ const LEAF_OSM: Omit<Record<ActivityCategory, string[]>, GroupId> = {
   indoor: ['[amenity=cinema]'],
   summer: ['[amenity=cinema][open_air=yes]', '[amenity=cinema]["cinema:type"~"open_air|outdoor"]'],
   stage: ['[amenity=theatre]'],
-  standup: ['[amenity=theatre]["theatre:genre"~"comedy|stand_up"]', '[amenity=nightclub][name~"[Cc]omedy"]'],
   open_air: ['[amenity=theatre][open_air=yes]', '[amenity=theatre]["theatre:type"~"amphi|open_air"]'],
   kids: ['[amenity=theatre]["theatre:genre"~"children|puppet"]'],
   pastry: ['[shop=pastry]', '[shop=confectionery]'],
@@ -131,6 +178,9 @@ const LEAF_OSM: Omit<Record<ActivityCategory, string[]>, GroupId> = {
   bougatsa: [`${CAFE_OR_EAT}[cuisine~"bougatsa|pie"]`, '[shop~"^(bakery|pastry)$"][name~"πουγάτσ|ΠΟΥΓΑΤΣ"]'],
   pancakes: ['[amenity~"^(cafe|restaurant)$"][cuisine~"pancake|crepe"]'],
   bakery: ['[shop=bakery]'],
+  ...PLAY_OSM,
+  ...SPORT_OSM,
+  ...MUSIC_OSM,
 };
 
 /** Ομάδα = όλα τα φίλτρα των υποκατηγοριών της (+ δικά της) */

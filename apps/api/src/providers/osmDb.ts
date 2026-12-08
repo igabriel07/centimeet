@@ -38,7 +38,7 @@ function pickMany(category: string, pick: (filters: string[]) => Venue[]): Venue
   }
   return out;
 }
-import { matchesAny } from './osmFilter';
+import { matchesAny, prefilterOf } from './osmFilter';
 import type { Geocoder, PlacesProvider } from './types';
 
 export type PlaceRow = {
@@ -152,16 +152,26 @@ export class DbPlaces implements PlacesProvider {
     return (await res.json()) as T;
   }
 
-  /** Όλα τα μέρη ενός είδους στην ακτίνα (cache 1 ώρα ανά ~100 m) */
-  private near(center: LatLng, radiusM: number, kind: 'venue' | 'parking'): Promise<PlaceRow[]> {
-    const key = `db:${kind}:${geoKey(center.lat, center.lng)}:${radiusM}`;
+  /**
+   * Τα μέρη ενός είδους στην ακτίνα (cache 1 ώρα ανά ~100 m). any = προ-φίλτρο ετικετών στη βάση, ώστε τα σπάνια
+   * (γήπεδα, escape rooms, σινεμά) να μη χάνονται πίσω από τα εκατοντάδες καφέ του κέντρου.
+   */
+  private near(center: LatLng, radiusM: number, kind: 'venue' | 'parking', any?: { k: string; v?: string }[] | null): Promise<PlaceRow[]> {
+    const anyKey = any ? any.map((x) => (x.v ? `${x.k}=${x.v}` : x.k)).join('|') : '*';
+    const key = `db:${kind}:${geoKey(center.lat, center.lng)}:${radiusM}:${anyKey}`;
     return cached(this.cache, key, 60 * 60, () =>
-      this.rpc<PlaceRow[]>('places_near', { p_lat: center.lat, p_lng: center.lng, p_radius_m: Math.round(radiusM), p_kind: kind }),
+      this.rpc<PlaceRow[]>('places_near', {
+        p_lat: center.lat,
+        p_lng: center.lng,
+        p_radius_m: Math.round(radiusM),
+        p_kind: kind,
+        ...(any ? { p_any: any } : {}),
+      }),
     );
   }
 
   async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: string): Promise<Venue[]> {
-    const rows = await this.near(center, radiusM, 'venue');
+    const rows = await this.near(center, radiusM, 'venue', prefilterOf([...ACTIVITY_OSM[activity], ...(category ? osmFiltersFor(category) : [])]));
     const pick = (filters: string[]) =>
       rows
         .filter((r) => matchesAny(r.tags ?? {}, filters))
@@ -171,6 +181,17 @@ export class DbPlaces implements PlacesProvider {
         .filter((v): v is Venue => v !== null);
     // Οι ετικέτες cuisine κ.λπ. λείπουν συχνά → αν η κατηγορία δεν βρει τίποτα, όλη η δραστηριότητα
     let venues = category ? pickMany(category, pick) : [];
+    if (category && !venues.length) {
+      // Σπάνιες κατηγορίες (π.χ. μέγαρα μουσικής) → δεύτερη προσπάθεια σε διπλάσια ακτίνα πριν το fallback
+      const wide = await this.near(center, radiusM * 2, 'venue', prefilterOf(osmFiltersFor(category)));
+      venues = pickMany(category, (filters) =>
+        wide
+          .filter((r) => matchesAny(r.tags ?? {}, filters))
+          .sort((a, b) => (a.distance_m ?? 0) - (b.distance_m ?? 0))
+          .map(rowToVenue)
+          .filter((v): v is Venue => v !== null),
+      );
+    }
     if (!venues.length) venues = pick(ACTIVITY_OSM[activity]);
     venues = venues.slice(0, max);
     await Promise.all(venues.map((v) => this.cache.set(`venue:${v.id}`, v, 24 * 60 * 60)));

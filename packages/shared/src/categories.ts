@@ -32,8 +32,12 @@ export const ACTIVITY_CATEGORIES = {
     'loukoumades',
   ],
   drinks: ['cocktail', 'wine', 'bar', 'club'],
-  // Θέαμα: ομάδες Σινεμά / Θέατρο
-  show: ['cinema', 'indoor', 'summer', 'theater', 'stage', 'standup', 'open_air', 'kids'],
+  // Θέαμα: ομάδες Σινεμά / Θέατρο + Μέγαρα μουσικής + Live & Party (πολυχώροι με συναυλίες, DJs)
+  show: ['cinema', 'indoor', 'summer', 'theater', 'stage', 'open_air', 'kids', 'concert_halls', 'live_party'],
+  // Παιχνίδι: «games» = arcade, karting, paintball, mini golf…
+  play: ['escape_room', 'bowling', 'billiards', 'games'],
+  // Άθληση: γήπεδα με όνομα (το τένις περιλαμβάνει και padel)
+  sport: ['football', 'basketball', 'tennis', 'climbing', 'beach_volley'],
 } as const satisfies Record<Activity, readonly string[]>;
 
 export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[Activity][number];
@@ -61,9 +65,10 @@ export const CATEGORY_EMOJI: Record<ActivityCategory, string> = {
   theater: '🎭',
   summer: '🌙',
   stage: '🎪',
-  standup: '🎤',
   open_air: '🏛️',
   kids: '🧸',
+  concert_halls: '🎻',
+  live_party: '🎸',
   pastry: '🍰',
   icecream: '🍨',
   loukoumades: '🍯',
@@ -73,6 +78,15 @@ export const CATEGORY_EMOJI: Record<ActivityCategory, string> = {
   bougatsa: '🥧',
   pancakes: '🥞',
   bakery: '🥖',
+  escape_room: '🔐',
+  bowling: '🎳',
+  billiards: '🎱',
+  games: '🕹️',
+  football: '⚽',
+  basketball: '🏀',
+  tennis: '🎾',
+  climbing: '🧗',
+  beach_volley: '🏐',
 };
 
 export function categoriesFor(activity: Activity): readonly ActivityCategory[] {
@@ -88,7 +102,7 @@ export const CATEGORY_GROUPS: Partial<Record<ActivityCategory, readonly Activity
   street_food: ['pizza', 'souvlaki', 'burger'],
   breakfast: ['brunch', 'bakery', 'bougatsa', 'pancakes', 'pastry', 'crepes', 'icecream', 'loukoumades'],
   cinema: ['indoor', 'summer'],
-  theater: ['stage', 'standup', 'open_air', 'kids'],
+  theater: ['stage', 'open_air', 'kids'],
 };
 
 export const isCategoryGroup = (c: ActivityCategory): boolean => c in CATEGORY_GROUPS;
@@ -115,7 +129,14 @@ export type CategorySelection = string;
 
 export function parseCategories(value: string | null | undefined): ActivityCategory[] {
   if (!value) return [];
-  return [...new Set(value.split(',').map((s) => s.trim()).filter(Boolean))] as ActivityCategory[];
+  return [
+    ...new Set(
+      value
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  ] as ActivityCategory[];
 }
 
 export function joinCategories(list: readonly ActivityCategory[]): string | undefined {

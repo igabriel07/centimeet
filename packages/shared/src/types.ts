@@ -18,8 +18,8 @@ export const preferenceWeight = (p?: PlacePreference | null) => PREFERENCE_WEIGH
 export type TransportMode = (typeof TRANSPORT_MODES)[number];
 
 /** 'spot' = μόνο σημείο συνάντησης (χωρίς μαγαζιά) */
-/** «show» = Θέαμα: ενώνει Σινεμά + Θέατρο (αυτά είναι πλέον ομάδες κατηγοριών του) */
-export const ACTIVITIES = ['spot', 'coffee', 'food', 'drinks', 'show'] as const;
+/** «show» = Θέαμα: ενώνει Σινεμά + Θέατρο (αυτά είναι πλέον ομάδες κατηγοριών του) · «play» = Παιχνίδι (escape room, bowling…) · «sport» = Άθληση (γήπεδα) */
+export const ACTIVITIES = ['spot', 'coffee', 'food', 'drinks', 'show', 'play', 'sport'] as const;
 export type Activity = (typeof ACTIVITIES)[number];
 /** Δραστηριότητες που ψάχνουν μαγαζιά */
 export type VenueActivity = Exclude<Activity, 'spot'>;
