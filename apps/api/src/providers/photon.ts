@@ -9,6 +9,8 @@ import { haversineKm, type LatLng, type PlaceSuggestion, type PlaceSuggestionKin
 
 /** Αποτελέσματα αναζήτησης μόνο ως τόσο μακριά από το κέντρο της πόλης */
 export const AUTOCOMPLETE_MAX_KM = 50;
+/** Μέγιστος χρόνος αναμονής για απάντηση από το Photon */
+export const PHOTON_TIMEOUT_MS = 4000;
 import { cached, geoKey, type Cache } from '../lib/cache';
 import type { Geocoder } from './types';
 
@@ -71,7 +73,11 @@ export function photonKind(p: PhotonFeature['properties']): PlaceSuggestionKind 
 
 /** Διοικητικές ονομασίες («1η Κοινότητα Αθηνών», «Δημοτική Ενότητα …») — δεν λένε κάτι ως περιοχή */
 const ADMIN = /κοινοτητα|ενοτητα|(^|\s)δημο[σς](\s|$)|περιφερει|municipal|community|regional unit/i;
-const plain = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+const plain = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase();
 
 /** Περιοχή/γειτονιά (π.χ. «Κολωνάκι»), όχι διοικητική ονομασία */
 export function areaName(p: PhotonFeature['properties']): string | undefined {
@@ -84,9 +90,7 @@ export function formatPhoton(p: PhotonFeature['properties']): { main: string; se
   const isAddress = p.osm_key === 'place' && p.osm_value === 'house';
   const main = (isAddress ? streetLine : p.name) ?? streetLine ?? p.name ?? p.city ?? '—';
   const area = [areaName(p), p.city ?? p.county, p.postcode].filter(Boolean);
-  const secondary = [main !== streetLine ? streetLine : undefined, ...area]
-    .filter((x, i, arr) => x && x !== main && arr.indexOf(x) === i)
-    .join(', ');
+  const secondary = [main !== streetLine ? streetLine : undefined, ...area].filter((x, i, arr) => x && x !== main && arr.indexOf(x) === i).join(', ');
   return { main, secondary: secondary || undefined };
 }
 
@@ -100,6 +104,8 @@ export class PhotonGeocoder implements Geocoder {
   private async get(path: string, params: Record<string, string>): Promise<PhotonFeature[]> {
     const res = await this.fetchImpl(`${this.baseUrl}${path}?${new URLSearchParams(params)}`, {
       headers: { 'User-Agent': 'CentiMeet/0.1 (dev)', 'Accept-Language': 'el' },
+      // Ο δημόσιος server μερικές φορές «κρεμάει» ~1 λεπτό → δεν κρατάμε ανοιχτά αιτήματα
+      signal: AbortSignal.timeout(PHOTON_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`Photon ${res.status}`);
     const data = (await res.json()) as { features?: PhotonFeature[] };
@@ -141,19 +147,21 @@ export class PhotonGeocoder implements Geocoder {
         bbox: '19.3,34.7,29.7,41.8',
       });
       const seen = new Set<string>();
-      return features
-        .filter((f) => !f.properties.countrycode || f.properties.countrycode.toUpperCase() === 'GR')
-        .map((f) => this.toPlace(f))
-        // Μόνο κοντά στην πόλη (όχι «Κολωνάκι» στην Πάτρα)
-        .filter((p) => haversineKm(p.location, bias) <= AUTOCOMPLETE_MAX_KM)
-        .filter((p) => {
-          const k = `${p.name}|${p.secondary}`;
-          if (seen.has(k)) return false;
-          seen.add(k);
-          return true;
-        })
-        .slice(0, 6)
-        .map((p) => ({ placeId: p.placeId, mainText: p.name, secondaryText: p.secondary, kind: p.kind }));
+      return (
+        features
+          .filter((f) => !f.properties.countrycode || f.properties.countrycode.toUpperCase() === 'GR')
+          .map((f) => this.toPlace(f))
+          // Μόνο κοντά στην πόλη (όχι «Κολωνάκι» στην Πάτρα)
+          .filter((p) => haversineKm(p.location, bias) <= AUTOCOMPLETE_MAX_KM)
+          .filter((p) => {
+            const k = `${p.name}|${p.secondary}`;
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          })
+          .slice(0, 6)
+          .map((p) => ({ placeId: p.placeId, mainText: p.name, secondaryText: p.secondary, kind: p.kind }))
+      );
     });
   }
 

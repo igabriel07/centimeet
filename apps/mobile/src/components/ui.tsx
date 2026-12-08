@@ -2,7 +2,9 @@
  * Βασικά δομικά στοιχεία της εφαρμογής. Η εμφάνιση (χρώματα, γραμματοσειρά, μεγέθη)
  * έρχεται από το src/theme.ts — εκεί κάνεις τις αλλαγές, όχι εδώ.
  */
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   Platform,
@@ -176,14 +178,68 @@ export function Chip({ label, selected, onPress }: { label: string; selected?: b
   );
 }
 
-export function Input(props: TextInputProps) {
+/**
+ * Πεδίο κειμένου. clearable (μπάρες αναζήτησης): ⓧ μέσα στο πεδίο, δεξιά, μόνο όταν έχει κείμενο — το καθαρίζει.
+ * clearInset: πόσο πιο αριστερά να μπει το ⓧ (αν υπάρχει άλλο κουμπί στη δεξιά άκρη του πεδίου).
+ */
+export function Input({ clearable, clearInset = 0, ...props }: TextInputProps & { clearable?: boolean; clearInset?: number }) {
   const c = useTheme();
+  const { t } = useTranslation();
+  const style = withFont(props.style);
+  if (!clearable)
+    return <TextInput placeholderTextColor={c.muted} {...props} style={[s.input, style, { color: c.text, backgroundColor: c.card, borderColor: c.border }]} />;
+  // Η διάταξη (flex, margin) πάει στο εξωτερικό πλαίσιο, ώστε το ⓧ να μένει μέσα στο πεδίο
+  const {
+    flex,
+    flexGrow,
+    flexShrink,
+    flexBasis,
+    alignSelf,
+    margin,
+    marginTop,
+    marginBottom,
+    marginLeft,
+    marginRight,
+    marginHorizontal,
+    marginVertical,
+    width,
+    ...inner
+  } = style;
+  const outer = {
+    flex,
+    flexGrow,
+    flexShrink,
+    flexBasis,
+    alignSelf,
+    margin,
+    marginTop,
+    marginBottom,
+    marginLeft,
+    marginRight,
+    marginHorizontal,
+    marginVertical,
+    width,
+  };
+  const pad = (typeof inner.paddingRight === 'number' ? inner.paddingRight : space.md) + 28;
   return (
-    <TextInput
-      placeholderTextColor={c.muted}
-      {...props}
-      style={[s.input, withFont(props.style), { color: c.text, backgroundColor: c.card, borderColor: c.border }]}
-    />
+    <View style={[outer, { justifyContent: 'center' }]}>
+      <TextInput
+        placeholderTextColor={c.muted}
+        {...props}
+        style={[s.input, inner, { paddingRight: pad, color: c.text, backgroundColor: c.card, borderColor: c.border }]}
+      />
+      {props.value ? (
+        <Pressable
+          onPress={() => props.onChangeText?.('')}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={t('search.clear')}
+          style={{ position: 'absolute', right: 8 + clearInset, padding: 4 }}
+        >
+          <Ionicons name="close-circle" size={20} color={c.muted} />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 

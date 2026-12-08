@@ -273,6 +273,7 @@ function AddParkingSheet({
     <Sheet visible={visible} title={t('parking.addTitle')} onClose={onClose}>
       <View style={{ gap: space.sm }}>
         <Input
+          clearable
           value={search.query}
           onChangeText={search.setQuery}
           placeholder={t('parking.searchPlaceholder')}
@@ -291,12 +292,7 @@ function AddParkingSheet({
         />
         <View style={{ flexDirection: 'row', gap: space.sm }}>
           <OptionButton icon="pin-outline" label={t('parking.onMap')} onPress={onOpenMap} />
-          <OptionButton
-            icon="locate"
-            label={locating ? t('parking.locating') : t('parking.myLocation')}
-            busy={locating}
-            onPress={myLocation}
-          />
+          <OptionButton icon="locate" label={locating ? t('parking.locating') : t('parking.myLocation')} busy={locating} onPress={myLocation} />
         </View>
         {saving ? <ActivityIndicator /> : null}
         <Text

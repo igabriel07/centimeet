@@ -547,7 +547,7 @@ function AddFriend({ me, knownIds, onSent }: { me: string; knownIds: Set<string>
       contentContainerStyle={{ paddingVertical: 12 }}
       ListHeaderComponent={
         <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 6 }}>
-          <Input value={search} onChangeText={setSearch} placeholder={t('friends.search')} autoCapitalize="none" autoCorrect={false} />
+          <Input clearable value={search} onChangeText={setSearch} placeholder={t('friends.search')} autoCapitalize="none" autoCorrect={false} />
           {profile.data?.username ? (
             <Body muted style={{ fontSize: 12 }}>
               {t('friends.myUsername', { username: profile.data.username })}

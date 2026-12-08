@@ -1,5 +1,5 @@
 /**
- * 🗺️ Γεμίζει τον πίνακα osm_places (Supabase) με μαγαζιά & parking από OpenStreetMap.
+ * 🗺️ Γεμίζει τον πίνακα osm_places (Supabase) με μαγαζιά, parking & περιοχές (γειτονιές, πόλεις) από OpenStreetMap.
  * Τρέχει μηνιαία από το GitHub Actions (.github/workflows/osm-places.yml) — ή χειροκίνητα:
  *
  *   SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… npx tsx scripts/import-osm-places.ts            # όλη η Ελλάδα
@@ -12,13 +12,24 @@
 import { pathToFileURL } from 'node:url';
 
 export type OsmEl = { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> };
-export type PlaceInput = { id: string; kind: 'venue' | 'parking'; name: string | null; lat: number; lng: number; tags: Record<string, string>; richness: number };
+export type PlaceInput = {
+  id: string;
+  kind: 'venue' | 'parking' | 'area';
+  name: string | null;
+  lat: number;
+  lng: number;
+  tags: Record<string, string>;
+  richness: number;
+};
 
 const VENUE_AMENITY = /^(cafe|restaurant|fast_food|bar|pub|biergarten|nightclub|cinema|theatre|ice_cream)$/;
 const VENUE_SHOP = /^(pastry|confectionery|ice_cream|bakery)$/;
+/** Περιοχές για την αναζήτηση («Κουκάκι», «Γκάζι», «Νέα Σμύρνη») */
+const AREA_PLACE = /^(city|town|village|suburb|quarter|neighbourhood)$/;
 
 /** Μόνο οι ετικέτες που χρησιμοποιούμε (φίλτρα κατηγοριών, κάρτα μαγαζιού, parking) */
-const KEEP = /^(name|name:el|name:en|amenity|shop|cuisine|diet:.+|drink:.+|cocktails|open_air|cinema:type|theatre:.+|opening_hours|website|contact:website|phone|contact:phone|addr:street|addr:housenumber|addr:city|addr:postcode|parking|fee|access|operator|capacity|wheelchair)$/;
+const KEEP =
+  /^(name|name:el|name:en|place|amenity|shop|cuisine|diet:.+|drink:.+|cocktails|open_air|cinema:type|theatre:.+|opening_hours|website|contact:website|phone|contact:phone|addr:street|addr:housenumber|addr:city|addr:postcode|parking|fee|access|operator|capacity|wheelchair)$/;
 
 export function keepTags(t: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -38,12 +49,13 @@ export function toPlace(e: OsmEl): PlaceInput | null {
   if (lat == null || lng == null || !['node', 'way', 'relation'].includes(e.type)) return null;
   const isParking = t.amenity === 'parking';
   const isVenue = (VENUE_AMENITY.test(t.amenity ?? '') || VENUE_SHOP.test(t.shop ?? '')) && !!t.name;
-  if (!isParking && !isVenue) return null;
+  const isArea = e.type === 'node' && AREA_PLACE.test(t.place ?? '') && !!t.name && !isParking && !isVenue;
+  if (!isParking && !isVenue && !isArea) return null;
   if (isParking && (t.access === 'private' || t.access === 'no')) return null;
   const tags = keepTags(t);
   return {
     id: `osm:${e.type}/${e.id}`,
-    kind: isParking ? 'parking' : 'venue',
+    kind: isParking ? 'parking' : isArea ? 'area' : 'venue',
     name: t['name:el'] ?? t.name ?? null,
     lat: Math.round(lat * 1e7) / 1e7,
     lng: Math.round(lng * 1e7) / 1e7,
@@ -61,12 +73,16 @@ export function overpassQuery(bbox?: [number, number, number, number]): string {
     `nwr["amenity"~"${VENUE_AMENITY.source}"]["name"]${area};`,
     `nwr["shop"~"${VENUE_SHOP.source}"]["name"]${area};`,
     `nwr["amenity"="parking"]${area};`,
+    `node["place"~"^(city|town|village|suburb|quarter|neighbourhood)$"]["name"]${area};`,
     ');',
     'out center tags;',
   ].join('');
 }
 
-const SERVERS = (process.env.OVERPASS_URLS ?? 'https://overpass-api.de/api/interpreter,https://overpass.private.coffee/api/interpreter,https://maps.mail.ru/osm/tools/overpass/api/interpreter')
+const SERVERS = (
+  process.env.OVERPASS_URLS ??
+  'https://overpass-api.de/api/interpreter,https://overpass.private.coffee/api/interpreter,https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+)
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
@@ -124,9 +140,16 @@ async function main() {
   const started = new Date();
   const before = await countRows(url, key);
   const elements = await fetchOverpass(overpassQuery(bbox));
-  const places = [...new Map(elements.map(toPlace).filter((p): p is PlaceInput => !!p).map((p) => [p.id, p])).values()];
-  const venues = places.filter((p) => p.kind === 'venue').length;
-  console.log(`✓ ${elements.length} στοιχεία OSM → ${places.length} μέρη (${venues} μαγαζιά, ${places.length - venues} parking)`);
+  const places = [
+    ...new Map(
+      elements
+        .map(toPlace)
+        .filter((p): p is PlaceInput => !!p)
+        .map((p) => [p.id, p]),
+    ).values(),
+  ];
+  const count = (k: PlaceInput['kind']) => places.filter((p) => p.kind === k).length;
+  console.log(`✓ ${elements.length} στοιχεία OSM → ${places.length} μέρη (${count('venue')} μαγαζιά, ${count('parking')} parking, ${count('area')} περιοχές)`);
 
   for (let k = 0; k < places.length; k += 2000) {
     await rpc<number>(url, key, 'upsert_osm_places', { p_rows: places.slice(k, k + 2000) });

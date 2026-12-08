@@ -135,6 +135,8 @@ export function PlaceSearch({
     <View style={{ gap: 8 }}>
       <View ref={anchor} collapsable={false}>
         <Input
+          clearable
+          clearInset={showSaved ? 36 : 0}
           value={search.query}
           onChangeText={search.setQuery}
           placeholder={t('wizard.searchAddress')}
@@ -187,9 +189,5 @@ export function OutOfAreaNote({ city, place }: { city: CityId; place?: ResolvedP
   const { t } = useTranslation();
   const c = useTheme();
   if (!outsideArea(city, place)) return null;
-  return (
-    <Text style={{ color: c.danger, fontWeight: '600', marginTop: 8 }}>
-      ⚠️ {t('place.outsideArea', { region: CITY_CONFIG[city].region.label })}
-    </Text>
-  );
+  return <Text style={{ color: c.danger, fontWeight: '600', marginTop: 8 }}>⚠️ {t('place.outsideArea', { region: CITY_CONFIG[city].region.label })}</Text>;
 }
