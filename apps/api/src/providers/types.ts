@@ -33,7 +33,7 @@ export interface Geocoder {
 
 export interface PlacesProvider extends Geocoder {
   /** Μαγαζιά της δραστηριότητας (και προαιρετικά της κατηγορίας, π.χ. πίτσα) γύρω από ένα σημείο */
-  searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: ActivityCategory): Promise<Venue[]>;
+  searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: string): Promise<Venue[]>;
   getVenue(placeId: string): Promise<Venue | null>;
   searchParking(center: LatLng, radiusM: number): Promise<ParkingOption[]>;
 }

@@ -5,13 +5,14 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, type ReactNode } from 'react';
-import { Platform, useWindowDimensions, View } from 'react-native';
+import { Alert, Platform, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useColorMode, useTheme } from '@/components/ui';
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { BlurRoot } from '@/lib/blurTarget';
+import { stripEmojiFromAlerts } from '@/lib/icons';
 import { useSettings } from '@/lib/settings';
 import { initMonitoring, reportError, wrapRoot } from '@/lib/monitoring';
 import { registerForPush, useNotificationRouting } from '@/lib/push';
@@ -19,6 +20,17 @@ import { fonts } from '@/theme';
 
 initMonitoring();
 SplashScreen.preventAutoHideAsync().catch(() => {});
+
+// Μονόχρωμη εμφάνιση: χωρίς πολύχρωμα emoji ούτε στα Alert
+stripEmojiFromAlerts(Alert);
+
+// Web: καμία ορατή μπάρα κύλισης πουθενά (όπως σε εφαρμογή κινητού) — η κύλιση γίνεται κανονικά με δάχτυλο/ροδέλα
+if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getElementById('no-scrollbars')) {
+  const style = document.createElement('style');
+  style.id = 'no-scrollbars';
+  style.textContent = '*{scrollbar-width:none;-ms-overflow-style:none}*::-webkit-scrollbar{display:none;width:0;height:0}';
+  document.head.appendChild(style);
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {

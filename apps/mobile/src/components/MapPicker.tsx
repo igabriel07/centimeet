@@ -138,6 +138,7 @@ export function MapPicker({
               <Text style={{ fontSize: 18, color: c.text }}>✕</Text>
             </Pressable>
             <Input
+              clearable
               style={{ flex: 1, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 8, elevation: 3 }}
               value={search.query}
               onChangeText={search.setQuery}
@@ -147,13 +148,7 @@ export function MapPicker({
             />
           </View>
           <View style={{ marginTop: 6, marginLeft: 48 }}>
-            <AddressResults
-              results={search.results}
-              loading={search.loading}
-              error={search.error}
-              query={search.query}
-              onPick={pickResult}
-            />
+            <AddressResults results={search.results} loading={search.loading} error={search.error} query={search.query} onPick={pickResult} />
           </View>
         </SafeAreaView>
 
@@ -185,11 +180,7 @@ export function MapPicker({
               <Text style={{ color: c.muted }}>{t('place.moveMap')}</Text>
             )}
           </View>
-          <Button
-            title={t('place.confirm')}
-            disabled={!place || resolving || dragging}
-            onPress={() => place && onConfirm(place)}
-          />
+          <Button title={t('place.confirm')} disabled={!place || resolving || dragging} onPress={() => place && onConfirm(place)} />
         </SafeAreaView>
       </View>
     </Modal>

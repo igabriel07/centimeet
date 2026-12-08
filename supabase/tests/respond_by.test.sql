@@ -28,7 +28,7 @@ select public.create_outing('coffee', 'athens', now() + interval '3 hours', null
 -- 2) Λήγει αλλά απάντησαν όλοι → μένει
 select public.create_outing('drinks', 'athens', null, null, :'ME', array[:'P']::uuid[], '[]', null, now() + interval '30 minutes') as answered \gset
 -- 3) Δεν έχει λήξει → μένει
-select public.create_outing('cinema', 'athens', null, null, :'ME', array[:'Q']::uuid[], '[]', null, now() + interval '2 hours') as running \gset
+select public.create_outing('show', 'athens', null, null, :'ME', array[:'Q']::uuid[], '[]', null, now() + interval '2 hours') as running \gset
 -- 4) Χωρίς χρονόμετρο → μένει
 select public.create_outing('food', 'athens', null, null, :'ME', array[:'Q']::uuid[], '[]') as no_timer \gset
 

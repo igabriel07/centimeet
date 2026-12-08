@@ -1,6 +1,7 @@
 import {
   CATEGORY_EMOJI,
   isValidCategory,
+  parseCategories,
   MyOutingRowsSchema,
   OutingHistoryRowsSchema,
   OutingParticipantRowsSchema,
@@ -20,11 +21,20 @@ import {
 } from '@centimeet/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import type { Repeat } from './repeat';
 import { supabase } from './supabase';
 
-/** «🍕 Πίτσα» αν υπάρχει κατηγορία, αλλιώς «🍽️ Φαγητό» */
+/**
+ * «🍕 Πίτσα» αν υπάρχει κατηγορία, αλλιώς «🍽️ Φαγητό».
+ * Πολλές κατηγορίες: «🍕 Πίτσα, Sushi» ή «🍕 Πίτσα, Sushi +2».
+ */
 export function activityTitle(t: (k: string) => string, activity: Activity, category?: string | null): string {
-  if (category && isValidCategory(activity, category)) return `${CATEGORY_EMOJI[category as ActivityCategory]} ${t(`category.${category}`)}`;
+  if (category && isValidCategory(activity, category)) {
+    const list = parseCategories(category);
+    const names = list.slice(0, 2).map((c) => t(`category.${c}`));
+    const more = list.length > 2 ? ` +${list.length - 2}` : '';
+    return `${CATEGORY_EMOJI[list[0] as ActivityCategory]} ${names.join(', ')}${more}`;
+  }
   return `${ACTIVITY_EMOJI[activity]} ${t(`activity.${activity}`)}`;
 }
 
@@ -41,7 +51,8 @@ export type OutingRow = {
   /** ⏱ Ακριβής λήξη */
   ends_at?: string | null;
   activity: Activity;
-  category: ActivityCategory | null;
+  /** Μία ή περισσότερες κατηγορίες (λίστα με κόμμα) */
+  category: string | null;
   city: CityId;
   meet_at: string | null;
   /** «Σήμερα» χωρίς ώρα: μόνο μέρα (YYYY-MM-DD) */
@@ -56,6 +67,8 @@ export type OutingRow = {
   chosen_venue?: FixedVenue | null;
   /** Κρυφή λίστα καλεσμένων */
   hide_participants?: boolean;
+  /** 🔁 Επανάληψη (null = μία φορά) */
+  repeat?: Repeat | null;
 };
 
 export const ACTIVITY_EMOJI: Record<Activity, string> = {
@@ -63,13 +76,13 @@ export const ACTIVITY_EMOJI: Record<Activity, string> = {
   coffee: '☕',
   food: '🍽️',
   drinks: '🍸',
-  cinema: '🎬',
-  theater: '🎭',
+  show: '🎟️',
+  play: '🎲',
+  sport: '⚽',
 };
 
 /** Τα σφάλματα του Supabase είναι απλά αντικείμενα με message, όχι πάντα Error */
-export const errorMessage = (e: unknown) =>
-  e && typeof e === 'object' && 'message' in e ? String((e as { message: unknown }).message) : String(e);
+export const errorMessage = (e: unknown) => (e && typeof e === 'object' && 'message' in e ? String((e as { message: unknown }).message) : String(e));
 
 export const outingKeys = {
   mine: ['my-outings'] as const,
@@ -82,7 +95,7 @@ export const outingKeys = {
 
 export async function createOuting(input: {
   activity: Activity;
-  category?: ActivityCategory;
+  category?: string;
   city: CityId;
   meetAt?: string;
   /** «Σήμερα» χωρίς ώρα (YYYY-MM-DD) */
@@ -107,6 +120,10 @@ export async function createOuting(input: {
   me?: OriginInput;
   invitees: string[];
   guests: (Partial<OriginInput> & { name: string })[];
+  /** ✅ «Βάλε τους κατευθείαν» (μόνο «Διαλέγω εγώ» / «Χωρίς μέρος») */
+  directAdd?: boolean;
+  /** Όσοι καλούνται μόνο μέσω ομάδας */
+  viaGroups?: string[];
 }): Promise<string> {
   const { data, error } = await supabase.rpc('create_outing', {
     p_activity: input.activity,
@@ -128,6 +145,7 @@ export async function createOuting(input: {
     ...(input.description ? { p_description: input.description } : {}),
     ...(input.durationMinutes ? { p_duration_minutes: input.durationMinutes } : {}),
     ...(input.endsAt ? { p_ends_at: input.endsAt } : {}),
+    ...(input.directAdd ? { p_direct_add: true, p_via_groups: input.viaGroups ?? [] } : {}),
   });
   if (error) throw error;
   return data as string;
@@ -191,7 +209,9 @@ export async function setRsvp(outingId: string, status: Exclude<RsvpStatus, 'inv
 export async function fetchOuting(id: string): Promise<OutingRow | null> {
   const { data, error } = await supabase
     .from('outings')
-    .select('id, organizer_id, title, description, duration_minutes, ends_at, activity, category, city, meet_at, meet_day, meet_part, status, respond_by, place_mode, chosen_venue, hide_participants')
+    .select(
+      'id, organizer_id, title, description, duration_minutes, ends_at, activity, category, city, meet_at, meet_day, meet_part, status, respond_by, place_mode, chosen_venue, hide_participants, repeat',
+    )
     .eq('id', id)
     .maybeSingle();
   if (error) throw error;

@@ -1,6 +1,7 @@
 // «Διαλέγω εγώ το μέρος»: ο διοργανωτής ορίζει το μαγαζί/σημείο από πριν — κανείς δεν δηλώνει αφετηρία.
 import { z } from 'zod';
-import { ALL_CATEGORIES, isValidCategory, type ActivityCategory } from './categories';
+import { isValidCategory } from './categories';
+import { CategorySelectionSchema } from './schemas';
 import { bayesianRating } from './fairness';
 import { ACTIVITIES, CITIES, type Venue } from './types';
 
@@ -13,7 +14,7 @@ export const PopularVenuesRequestSchema = z
   .object({
     city: z.enum(CITIES),
     activity: z.enum(ACTIVITIES).exclude(['spot']),
-    category: z.enum(ALL_CATEGORIES as [ActivityCategory, ...ActivityCategory[]]).optional(),
+    category: CategorySelectionSchema.optional(),
   })
   .refine((r) => isValidCategory(r.activity, r.category), { message: 'category does not belong to activity', path: ['category'] });
 export type PopularVenuesRequest = z.infer<typeof PopularVenuesRequestSchema>;
@@ -24,7 +25,7 @@ export const NearbyVenuesRequestSchema = z
   .object({
     city: z.enum(CITIES),
     activity: z.enum(ACTIVITIES).exclude(['spot']),
-    category: z.enum(ALL_CATEGORIES as [ActivityCategory, ...ActivityCategory[]]).optional(),
+    category: CategorySelectionSchema.optional(),
     lat: z.coerce.number().min(-90).max(90),
     lng: z.coerce.number().min(-180).max(180),
   })
@@ -36,6 +37,8 @@ export const NEARBY_RADIUS_M = 1200;
 /** Πόσα δημοφιλή δείχνουμε */
 /** Λίστα «Διαλέγω εγώ»: αρκετά για λίστα + αναζήτηση + χάρτη (με OSM δεν κοστίζει τίποτα) */
 export const POPULAR_MAX = 60;
+/** «Μαγαζιά της περιοχής» (π.χ. Καλλιθέα ή «αναζήτηση σε αυτή την περιοχή» στον χάρτη): όλα όσα υπάρχουν, ως τόσα */
+export const NEARBY_MAX = 200;
 
 /** Δημοφιλή = υψηλή βαθμολογία ΚΑΙ πολλές κριτικές (bayesian), μόνο ανοιχτά μαγαζιά, χωρίς διπλά */
 export function rankPopular(venues: Venue[], max = POPULAR_MAX): Venue[] {

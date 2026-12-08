@@ -1,22 +1,23 @@
-import { ACTIVITIES, categoriesFor, type Activity, type ActivityCategory } from '@centimeet/shared';
+import { categoriesFor, type Activity, type CategorySelection } from '@centimeet/shared';
 import { useQuery } from '@tanstack/react-query';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { AppText as Text, Body, Screen, useTheme } from '@/components/ui';
+import { ScrollView } from 'react-native';
+import { Body, Screen } from '@/components/ui';
 import { CategoryPicker } from '@/components/CategoryPicker';
 import { HomeInvites } from '@/components/HomeInvites';
 import { ParkingSection } from '@/components/Parking';
 import { useAuth } from '@/lib/auth';
 import { useInviteRefresh } from '@/lib/push';
-import { ACTIVITY_EMOJI, fetchMyOutings, fetchSavedOutings, outingKeys } from '@/lib/outings';
+import { fetchMyOutings, fetchSavedOutings, outingKeys } from '@/lib/outings';
 import { useOuting } from '@/store/outing';
+import { PullRefresh } from '@/components/PullRefresh';
+import { ActivityTiles } from '@/components/ActivityTiles';
 
 /** Αρχική: γρήγορη έναρξη ανά δραστηριότητα + ενεργές προσκλήσεις (με λογαριασμό) */
 export default function OutingsHome() {
   const { t } = useTranslation();
-  const c = useTheme();
   const { reset, setActivity } = useOuting();
   const { session } = useAuth();
   const me = session?.user.id;
@@ -36,7 +37,7 @@ export default function OutingsHome() {
     }, [me, refetch]),
   );
 
-  const start = (a?: Activity, category?: ActivityCategory) => {
+  const start = (a?: Activity, category?: CategorySelection) => {
     reset();
     if (a) setActivity(a, category);
     // Διάλεξε ήδη δραστηριότητα στην αρχική → στη Νέα συνάντηση το «Πού πάμε;» ξεκινά κλειστό
@@ -45,38 +46,23 @@ export default function OutingsHome() {
 
   /** Πάτημα σε δραστηριότητα: με κατηγορίες → pop-up επιλογής, αλλιώς (π.χ. «Σημείο») κατευθείαν */
   const [picking, setPicking] = useState<Activity | null>(null);
+  // Αυξάνεται σε κάθε pull-to-refresh → τα κουτάκια δραστηριοτήτων γυρνάνε στην αρχή
+  const [tilesReset, setTilesReset] = useState(0);
+  const resetTiles = useCallback(() => setTilesReset((n) => n + 1), []);
   const onActivity = (a: Activity) => (categoriesFor(a).length ? setPicking(a) : start(a));
-
 
   return (
     <Screen>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 20, paddingTop: 16 }}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        refreshControl={<PullRefresh onRefreshExtra={resetTiles} />}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: 20, paddingTop: 16 }}
+      >
         {/* «Πού πάμε;» σε μία μικρή σειρά — περισσότερος χώρος για «Οι έξοδοί μου» */}
         <Body style={{ fontWeight: '700', fontSize: 17 }}>{t('wizard.whatFor')}</Body>
-        <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
-          {ACTIVITIES.map((a) => (
-            <Pressable
-              key={a}
-              onPress={() => onActivity(a)}
-              accessibilityRole="button"
-              accessibilityLabel={t(`activity.${a}`)}
-              style={({ pressed }) => ({
-                flex: 1,
-                alignItems: 'center',
-                paddingVertical: 8,
-                borderRadius: 12,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderColor: c.border,
-                backgroundColor: pressed ? c.chip : c.card,
-              })}
-            >
-              <Text style={{ fontSize: 20 }}>{ACTIVITY_EMOJI[a]}</Text>
-              <Text style={{ color: c.text, fontWeight: '600', fontSize: 11, marginTop: 2 }} numberOfLines={1}>
-                {t(`activity.${a}`)}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <ActivityTiles onPress={onActivity} resetKey={tilesReset} />
 
         {/* Ενεργές προσκλήσεις (με λογαριασμό) */}
         {me && mine.data ? <HomeInvites rows={mine.data} saved={saved.data ?? []} onChanged={() => refetch()} /> : null}
@@ -100,4 +86,3 @@ export default function OutingsHome() {
     </Screen>
   );
 }
-

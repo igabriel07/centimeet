@@ -10,7 +10,7 @@ export default function LegalScreen() {
   return (
     <Screen>
       <Stack.Screen options={{ title: content.title }} />
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+      <ScrollView showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
         <H1>{content.title}</H1>
         {content.sections.map((s) => (
           <View key={s.h}>

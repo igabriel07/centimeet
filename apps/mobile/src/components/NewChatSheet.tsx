@@ -15,9 +15,14 @@ import { acceptedFriends, useFriendships, type Profile } from '@/lib/friends';
 import { supabase } from '@/lib/supabase';
 import { Avatar } from './Avatar';
 import { Sheet } from './Sheet';
+import { SearchBar } from './SearchBar';
 import { AppText as Text, Button, Input, useTheme } from './ui';
 
-const norm = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+const norm = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase();
 
 export function NewChatSheet({
   visible,
@@ -104,7 +109,11 @@ export function NewChatSheet({
         group && friends.length ? (
           <Button
             title={
-              picked.length < 2 ? t('messages.pickTwo') : edit ? t('messages.saveGroup', { count: picked.length }) : t('messages.createGroup', { count: picked.length })
+              picked.length < 2
+                ? t('messages.pickTwo')
+                : edit
+                  ? t('messages.saveGroup', { count: picked.length })
+                  : t('messages.createGroup', { count: picked.length })
             }
             onPress={edit ? saveGroup : createGroup}
             disabled={picked.length < 2}
@@ -120,7 +129,7 @@ export function NewChatSheet({
       ) : (
         <View style={{ gap: space.sm }}>
           {group ? <Input value={name} onChangeText={setName} placeholder={t('messages.groupName')} maxLength={60} /> : null}
-          {friends.length >= 8 ? <Input value={query} onChangeText={setQuery} placeholder={t('invite.search')} autoCorrect={false} /> : null}
+          {friends.length >= 8 ? <SearchBar value={query} onChangeText={setQuery} placeholder={t('search.friends')} /> : null}
           {shown.length === 0 ? <Text style={{ color: c.muted, textAlign: 'center', paddingVertical: space.md }}>{t('invite.noMatch')}</Text> : null}
           {shown.map((f) => {
             const on = picked.includes(f.id);

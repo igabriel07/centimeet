@@ -5,13 +5,16 @@ import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Avatar, AvatarStack } from '@/components/Avatar';
 import { NewChatSheet } from '@/components/NewChatSheet';
+import { SearchBar } from '@/components/SearchBar';
 import { AppText as Text, Body, Screen, useTheme } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import { chatTime, clip } from '@/lib/chatTime';
 import { convTitle, systemText, useConversations, type ConvRow } from '@/lib/conversations';
 import { activityTitle } from '@/lib/outings';
+import { matches } from '@/lib/search';
 import { supabase } from '@/lib/supabase';
 import { useOuting } from '@/store/outing';
+import { PullRefresh } from '@/components/PullRefresh';
 
 type ConvTab = 'direct' | 'groups' | 'outings';
 const CONV_TABS: ConvTab[] = ['direct', 'groups', 'outings'];
@@ -27,6 +30,7 @@ export default function Messages() {
   const locale = i18n.language === 'en' ? 'en-US' : 'el-GR';
   const [tab, setTab] = useState<ConvTab>('direct');
   const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState('');
   const resetOuting = useOuting((s) => s.reset);
 
   const q = useConversations(me);
@@ -76,6 +80,8 @@ export default function Messages() {
     outings: all.filter((r) => r.kind === 'outing'),
   };
   const unread = (k: ConvTab) => byTab[k].filter((r) => r.unread).length;
+  // 🔍 Τίτλος · μέλη · τελευταίο μήνυμα
+  const shown = byTab[tab].filter((r) => matches(query, convTitle(t, locale, r), r.members.map((m) => m.name).join(' '), preview(r)));
 
   return (
     <Screen>
@@ -105,12 +111,30 @@ export default function Messages() {
           );
         })}
       </View>
+      <SearchBar
+        value={query}
+        onChangeText={setQuery}
+        placeholder={t(tab === 'groups' ? 'search.groupChats' : tab === 'outings' ? 'search.outings' : 'search.chats')}
+        style={{ marginHorizontal: 16, marginTop: 10 }}
+      />
       <FlatList
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        refreshControl={<PullRefresh />}
         contentContainerStyle={{ paddingTop: 8, paddingBottom: 96 }}
-        data={byTab[tab]}
+        keyboardShouldPersistTaps="handled"
+        data={shown}
         keyExtractor={(r) => r.conversation_id}
         ListEmptyComponent={
-          q.isLoading ? undefined : <Body muted style={{ padding: 20 }}>{t(tab === 'groups' ? 'messages.emptyGroups' : tab === 'outings' ? 'messages.emptyOutings' : 'messages.empty')}</Body>
+          q.isLoading ? undefined : query.trim() && byTab[tab].length ? (
+            <Body muted style={{ padding: 20 }}>
+              {t('search.noResults', { q: query.trim() })}
+            </Body>
+          ) : (
+            <Body muted style={{ padding: 20 }}>
+              {t(tab === 'groups' ? 'messages.emptyGroups' : tab === 'outings' ? 'messages.emptyOutings' : 'messages.empty')}
+            </Body>
+          )
         }
         renderItem={({ item }) => {
           const people = item.members.map((m) => ({ id: m.id, name: m.name, url: m.avatarUrl }));
@@ -145,6 +169,7 @@ export default function Messages() {
                   <Text
                     style={{ flex: 1, color: item.unread ? c.text : c.muted, fontSize: 14, fontWeight: item.unread ? '700' : '400' }}
                     numberOfLines={1}
+                    keepEmoji={item.last_kind === 'text'}
                   >
                     {preview(item)}
                   </Text>
@@ -170,13 +195,7 @@ export default function Messages() {
         <Ionicons name={tab === 'groups' ? 'people' : 'add'} size={tab === 'groups' ? 22 : 30} color="#fff" />
         {tab === 'groups' ? <Ionicons name="add" size={16} color="#fff" style={{ position: 'absolute', right: 9, top: 9 }} /> : null}
       </Pressable>
-      <NewChatSheet
-        visible={creating}
-        mode={tab === 'groups' ? 'group' : 'direct'}
-        me={me}
-        onClose={() => setCreating(false)}
-        onCreated={() => q.refetch()}
-      />
+      <NewChatSheet visible={creating} mode={tab === 'groups' ? 'group' : 'direct'} me={me} onClose={() => setCreating(false)} onCreated={() => q.refetch()} />
     </Screen>
   );
 }
@@ -216,13 +235,7 @@ function GroupAvatar({ row, people }: { row: ConvRow; people: { id: string; name
         <Text style={{ fontSize: 26 }}>{emoji}</Text>
       </View>
       {p ? (
-        <Avatar
-          name={p.name}
-          url={p.url}
-          seed={p.id}
-          size={24}
-          style={{ position: 'absolute', right: -2, bottom: -2, borderWidth: 2, borderColor: c.bg }}
-        />
+        <Avatar name={p.name} url={p.url} seed={p.id} size={24} style={{ position: 'absolute', right: -2, bottom: -2, borderWidth: 2, borderColor: c.bg }} />
       ) : null}
     </View>
   );

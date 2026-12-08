@@ -143,6 +143,7 @@ function ProfileMenu({ visible, onClose }: { visible: boolean; onClose: () => vo
   const items: { icon: IconName; label: string; onPress: () => void }[] = [
     { icon: 'person-outline', label: t('tabs.profile'), onPress: () => router.push('/profile') },
     { icon: 'calendar-outline', label: t('calendar.title'), onPress: () => router.push('/calendar') },
+    { icon: 'time-outline', label: t('history.title'), onPress: () => router.push('/history') },
     { icon: 'star-outline', label: t('saved.title'), onPress: () => router.push('/places') },
     { icon: 'settings-outline', label: t('settings.title'), onPress: () => router.push('/settings') },
   ];

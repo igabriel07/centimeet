@@ -1,4 +1,5 @@
-# 🗺️ Μηνιαία ενημέρωση των μαγαζιών/parking (OpenStreetMap → πίνακας osm_places στο Supabase).
+# 🗺️ Μηνιαία ενημέρωση των μαγαζιών/γηπέδων/parking/περιοχών (OpenStreetMap → πίνακας osm_places στο Supabase).
+# Πηγή: το ημερήσιο αρχείο της Ελλάδας από τη Geofabrik (~350 MB) — όχι ο δημόσιος Overpass.
 # Δωρεάν (GitHub Actions). Χρειάζεται 2 secrets στο repo: Settings → Secrets and variables → Actions:
 #   SUPABASE_URL                 https://<project>.supabase.co
 #   SUPABASE_SERVICE_ROLE_KEY    το secret key (sb_secret_…) — ΠΟΤΕ στον κώδικα
@@ -7,7 +8,7 @@ name: OSM places
 
 on:
   schedule:
-    - cron: '17 3 3 * *' # 3η κάθε μήνα, 03:17 UTC (ήσυχη ώρα για τους servers του Overpass)
+    - cron: '17 3 3 * *' # 3η κάθε μήνα, 03:17 UTC
   workflow_dispatch:
 
 permissions:
@@ -28,7 +29,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --workspace @centimeet/shared --workspace @centimeet/api --no-audit --no-fund
-      - name: Εισαγωγή από OpenStreetMap (όλη η Ελλάδα)
+      - name: Εισαγωγή από OpenStreetMap / Geofabrik (όλη η Ελλάδα)
         working-directory: apps/api
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

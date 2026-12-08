@@ -139,7 +139,7 @@ export class GoogleProvider implements PlacesProvider, RoutingProvider {
 
   // ---------- Places ----------
 
-  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: ActivityCategory): Promise<Venue[]> {
+  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: string): Promise<Venue[]> {
     const key = `venues:${activity}:${category ?? '*'}:${geoKey(center.lat, center.lng)}:${radiusM}:${max}`;
     return cached(this.cache, key, 60 * 60, async () => {
       const search = googleSearchFor(activity, category);

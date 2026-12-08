@@ -6,6 +6,7 @@
 --   giorgos@centimeet.test   Γιώργος
 --   katerina@centimeet.test  Κατερίνα
 --   kostas@centimeet.test    Κώστας  — ΟΧΙ φίλος (εκκρεμές αίτημα φιλίας προς Μαρία)
+--   + 80 λογαριασμοί «πλήθος» (crowd01..80@centimeet.test) και 20 ομάδες: βλ. mock_crowd.sql
 -- Ξανατρέχει με ασφάλεια: σβήνει πρώτα τους παλιούς δοκιμαστικούς λογαριασμούς (και ό,τι τους ανήκει).
 \set ON_ERROR_STOP 1
 \set QUIET 1
@@ -102,11 +103,11 @@ select public.create_outing('coffee', 'athens', dev.in_hours(2), null, :'O_KIFIS
 
 -- 2) Κατερίνα → Μαρία, Ελένη: θέατρο σε 4 μέρες — η Μαρία ΔΕΝ έχει απαντήσει
 select dev.as_user(:'KATERINA');
-select public.create_outing('theater', 'athens', dev.at(4, 20, 30), null, :'O_GLYFADA', array[:'MARIA', :'ELENI']::uuid[], '[]', 'stage') as o2 \gset
+select public.create_outing('show', 'athens', dev.at(4, 20, 30), null, :'O_GLYFADA', array[:'MARIA', :'ELENI']::uuid[], '[]', 'stage') as o2 \gset
 
 -- 3) Ελένη → Μαρία, Κατερίνα: σινεμά αύριο 21:00 — η Μαρία είπε «Έρχομαι» αλλά δεν δήλωσε αφετηρία
 select dev.as_user(:'ELENI');
-select public.create_outing('cinema', 'athens', dev.at(1, 21), null, :'O_PAGRATI', array[:'MARIA', :'KATERINA']::uuid[], '[]') as o3 \gset
+select public.create_outing('show', 'athens', dev.at(1, 21), null, :'O_PAGRATI', array[:'MARIA', :'KATERINA']::uuid[], '[]') as o3 \gset
 select dev.as_user(:'MARIA');
 select public.set_rsvp(:'o3', 'going');
 
@@ -134,7 +135,7 @@ select public.set_rsvp(:'o5', 'declined');
 select dev.as_user(:'MARIA');
 select public.create_outing('coffee', 'athens', dev.at(-5, 18), null, :'O_SYNTAGMA', array[:'NIKOS']::uuid[], '[]') as o6 \gset
 select public.create_outing('food', 'athens', dev.at(-3, 21), null, :'O_SYNTAGMA', array[:'ELENI']::uuid[], '[]', 'souvlaki') as o7 \gset
-select public.create_outing('cinema', 'thessaloniki', dev.at(-12, 21), null, :'O_SYNTAGMA', array[:'KATERINA']::uuid[], '[]') as o8 \gset
+select public.create_outing('show', 'thessaloniki', dev.at(-12, 21), null, :'O_SYNTAGMA', array[:'KATERINA']::uuid[], '[]') as o8 \gset
 
 reset role;
 update public.outings set status = 'done', chosen_venue = '{"name":"Taf Coffee"}' where id in (:'o6');

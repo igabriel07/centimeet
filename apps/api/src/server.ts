@@ -5,6 +5,7 @@ import {
   CITY_CONFIG,
   PopularVenuesRequestSchema,
   NearbyVenuesRequestSchema,
+  NEARBY_MAX,
   NEARBY_RADIUS_M,
   rankPopular,
   localizeDeep,
@@ -277,13 +278,13 @@ export function buildServer(env: Env, overrides?: { providers?: Providers; usage
     if (outOfServiceArea(city, [{ id: 'area', name: 'area', origin: center, mode: 'walk' }]).length) {
       return reply.code(422).send({ error: 'out_of_service_area' });
     }
-    const key = `nearby:v1:${activity}:${category ?? '*'}:${geoKey(center.lat, center.lng)}`;
+    const key = `nearby:v2:${activity}:${category ?? '*'}:${geoKey(center.lat, center.lng)}`;
     const hit = await cache.get<PopularVenuesResponse>(key);
     if (hit) return hit;
     if (!(await dailyLimit(req, reply, 'areas'))) return reply;
     return cached(cache, key, 6 * 3600, async (): Promise<PopularVenuesResponse> => {
-      const list = await providers.places.searchVenues(center, activity, NEARBY_RADIUS_M, POPULAR_MAX, category);
-      return { venues: rankPopular(list) };
+      const list = await providers.places.searchVenues(center, activity, NEARBY_RADIUS_M, NEARBY_MAX, category);
+      return { venues: rankPopular(list, NEARBY_MAX) };
     });
   });
 

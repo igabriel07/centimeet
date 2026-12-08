@@ -17,7 +17,9 @@ export const palette = {
     text: '#1B1B1F',
     /** Δευτερεύον κείμενο */
     muted: '#6B6B76',
-    border: '#E4E2DC',
+    /** Μονόχρωμα εικονίδια μέσα στο κείμενο (σκούρο γκρι) */
+    icon: '#55555F',
+    border: '#CDCBC3',
     /** Χρώμα της μάρκας: κουμπιά, επιλεγμένα chips, links */
     primary: '#1c83b7',
     /** Κείμενο πάνω στο primary */
@@ -39,6 +41,7 @@ export const palette = {
     card: '#1E1E22',
     text: '#F2F2F4',
     muted: '#A0A0AA',
+    icon: '#BDBDC6',
     border: '#2C2C32',
     /** Το μπλε της μάρκας, λίγο φωτεινότερο για να ξεχωρίζει στο σκούρο φόντο */
     primary: '#2A8FC4',

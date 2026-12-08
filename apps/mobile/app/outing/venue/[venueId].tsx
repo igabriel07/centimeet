@@ -36,7 +36,9 @@ export default function VenueScreen() {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [creating, setCreating] = useState(false);
-  const whenLabel = o.departAt ? new Date(o.departAt).toLocaleString('el-GR', { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : undefined;
+  const whenLabel = o.departAt
+    ? new Date(o.departAt).toLocaleString('el-GR', { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    : undefined;
   const outingId = o.savedOutingId;
 
   const participants = toParticipants(o.people, o.anyMode);
@@ -111,7 +113,7 @@ export default function VenueScreen() {
   return (
     <Screen>
       <Stack.Screen options={{ title: loc(data.venue.name) }} />
-      <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
+      <ScrollView showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
         <H1>{loc(data.venue.name)}</H1>
         <VenueAddress venue={data.venue} hideIf={data.venue.name} style={{ color: c.muted, fontSize: 15 }} />
 

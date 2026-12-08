@@ -25,8 +25,9 @@ const NAMES: Record<VenueActivity, string[]> = {
   coffee: ['Café Μέση', 'Κόκκος', 'Άρωμα', 'Το Μπαλκόνι', 'Flat White', 'Ρόφημα', 'Μπρίκι', 'Espresso Lab'],
   food: ['Ταβέρνα Η Μέση', 'Μεζεδοπωλείο', 'Το Στέκι', 'Ψησταριά', 'Τρατορία', 'Ουζερί', 'Μαγειρείο', 'Σουβλάκι'],
   drinks: ['Bar Κέντρο', 'Αυλή', 'Ταράτσα', 'Speakeasy', 'Κρασοπουλειό', 'Pub', 'Cocktail Room', 'Μπυραρία'],
-  cinema: ['Σινεμά Αστέρι', 'Θερινός Κήπος', 'Cineplex Μέσης', 'Studio'],
-  theater: ['Θέατρο Μέσης', 'Σκηνή Κέντρο', 'Θέατρο Αυλαία', 'Black Box'],
+  show: ['Σινεμά Αστέρι', 'Θέατρο Μέσης', 'Θερινός Κήπος', 'Σκηνή Κέντρο', 'Cineplex Μέσης', 'Black Box'],
+  play: ['Escape Μέσης', 'Bowling Center', 'Billiards Club', 'Game Zone', 'The Box', 'Arcade Μέσης'],
+  sport: ['Γήπεδα 5x5 Μέσης', 'Αθλητικό Κέντρο', 'Τένις Club', 'Padel Μέσης', 'Κλειστό Γυμναστήριο', 'Climbing Wall'],
 };
 
 /** Ονόματα ανά κατηγορία (όπου λείπουν: της δραστηριότητας με την κατηγορία δίπλα) */
@@ -43,7 +44,9 @@ const CATEGORY_NAMES: Partial<Record<ActivityCategory, string[]>> = {
   bougatsa: ['Μπουγάτσα Μέσης', 'Μπουγατσατζίδικο', 'Η Σερραϊκή', 'Μπουγάτσα Κρέμα'],
   brunch: ['Brunch Club', 'Eggs & Co', 'Sunday Table'],
   pastry: ['Ζαχαροπλαστείο', 'Cake Shop', 'Γλυκά Μέσης'],
-  standup: ['Comedy Club', 'Stand-up Stage', 'Γέλιο Live'],
+  live_party: ['Block Μέσης', 'Live Stage', 'Club Κέντρο'],
+  escape_room: ['Escape Μέσης', 'The Box', 'Trapped', 'Clue Room'],
+  football: ['Γήπεδα 5x5 Μέσης', 'Soccer Park', 'Γήπεδο Κέντρου'],
 };
 
 /** Ωράρια ανά είδος: [άνοιγμα, κλείσιμο] — κλείσιμο < άνοιγμα = την επόμενη μέρα */
@@ -51,8 +54,9 @@ const HOURS: Record<VenueActivity, [number, number]> = {
   coffee: [8, 23],
   food: [12, 1],
   drinks: [19, 3],
-  cinema: [17, 1],
-  theater: [18, 24],
+  show: [17, 1],
+  play: [12, 0],
+  sport: [8, 23],
 };
 
 /** Μαγαζιά που «υπάρχουν» σε ακτίνα 1 km γύρω από κάθε σημείο του πλέγματος */
@@ -89,12 +93,12 @@ function trafficFactor(at?: Date) {
 export class MockProvider implements PlacesProvider, RoutingProvider {
   private venues = new Map<string, Venue>();
 
-  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: ActivityCategory): Promise<Venue[]> {
+  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: string): Promise<Venue[]> {
     // Σταθερή «γειτονιά» ανά ~100 m ώστε μικρές μετακινήσεις του κέντρου να δίνουν ίδια μαγαζιά
     const salt = category ? [...category].reduce((a, ch) => a + ch.charCodeAt(0), 0) * 101 : 0;
     const base = Math.round(center.lat * 1000) * 7 + Math.round(center.lng * 1000) * 13 + salt;
     const anchor = { lat: Math.round(center.lat * 1000) / 1000, lng: Math.round(center.lng * 1000) / 1000 };
-    const names = category ? (CATEGORY_NAMES[category] ?? NAMES[activity].map((n) => `${n} (${category})`)) : NAMES[activity];
+    const names = category ? (CATEGORY_NAMES[category.split(',')[0] as ActivityCategory] ?? NAMES[activity].map((n) => `${n} (${category})`)) : NAMES[activity];
     const kind = category ? `${activity}-${category}` : activity;
     const all: Venue[] = [];
     for (let i = 0; i < GRID_VENUES; i++) {
@@ -136,9 +140,7 @@ export class MockProvider implements PlacesProvider, RoutingProvider {
 
   async searchParking(center: LatLng): Promise<ParkingOption[]> {
     const loc = { lat: center.lat + 0.002, lng: center.lng - 0.001 };
-    return [
-      { id: 'mock_park_1', name: 'Parking Δοκιμής', location: loc, walkMin: walkMinutes(center, loc), kind: 'private', source: 'google' },
-    ];
+    return [{ id: 'mock_park_1', name: 'Parking Δοκιμής', location: loc, walkMin: walkMinutes(center, loc), kind: 'private', source: 'google' }];
   }
 
   async autocomplete(input: string) {

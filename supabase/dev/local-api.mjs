@@ -57,6 +57,8 @@ const env = {
   USE_MOCK_PROVIDERS: V1 ? 'false' : 'true',
   ...(V1 ? { ROUTING_PROVIDER: 'estimate', VENUES_PROVIDER: 'db', GEOCODER: 'photon' } : {}),
   REQUIRE_AUTH: 'false',
+  // Τοπικά χωρίς ημερήσιο όριο αναζητήσεων (δοκιμές)· USER_DAILY_SEARCHES=10 για να το δοκιμάσεις
+  USER_DAILY_SEARCHES: process.env.USER_DAILY_SEARCHES ?? '0',
   GOOGLE_MAPS_API_KEY: '',
   SUPABASE_URL: 'http://127.0.0.1:54321',
   SUPABASE_JWT_SECRET: '',

@@ -2,6 +2,7 @@
  * «Πότε;» στη νέα έξοδο:
  *  - InHoursChip: «Σε 1 ώρα ▾» — το βελάκι μέσα στο chip ανοίγει dropdown που αλλάζει μόνο τον αριθμό
  *  - CustomWhenSheet: pop-up με ημερολόγιο + ώρα (ή «Χωρίς ώρα» → μόνο μέρα) — ίδιο σε web και κινητό
+ *  - RepeatChip / WeekdayPicker: 🔁 επανάληψη (κάθε μέρα / εβδομάδα σε ποιες μέρες / 2 εβδομάδες / μήνα)
  */
 import {
   calendarWeeks,
@@ -18,8 +19,9 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Modal, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
 import { radius, space, typeScale } from '@/theme';
+import { isoDow, REPEAT_RULES, repeatLabel, weekdayName, type Repeat } from '@/lib/repeat';
 import { Sheet } from './Sheet';
 import { AppText as Text, Button, useTheme } from './ui';
 
@@ -39,7 +41,10 @@ export function InHoursChip({
   selected,
   onSelect,
   onDeselect,
+  bare,
 }: {
+  /** Μέσα σε τμηματικό κουμπί: χωρίς δικό του φόντο όταν δεν είναι επιλεγμένο */
+  bare?: boolean;
   hours: InHours;
   selected: boolean;
   onSelect: (h: InHours) => void;
@@ -56,14 +61,19 @@ export function InHoursChip({
   const openMenu = () => anchor.current?.measureInWindow((x, y, w, h) => setMenu({ x, y: y + h + 4, w: Math.max(w, 120) }));
 
   return (
-    <View ref={anchor} collapsable={false} style={[st.chip, { backgroundColor: selected ? c.primary : c.chip }]}>
+    <View ref={anchor} collapsable={false} style={[st.chip, bare && st.bare, { backgroundColor: selected ? c.primary : bare ? 'transparent' : c.chip }]}>
       <Pressable
         onPress={() => (selected && onDeselect ? onDeselect() : onSelect(hours))}
         accessibilityRole="button"
         accessibilityState={{ selected }}
-        style={st.chipMain}
+        style={[st.chipMain, bare && st.bareMain]}
       >
-        <Text style={{ color: fg, fontWeight: selected ? '600' : '400' }}>
+        <Text
+          style={{ color: fg, fontWeight: selected ? (bare ? '700' : '600') : bare ? '500' : '400', fontSize: bare ? 14 : undefined }}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.8}
+        >
           {t(hours === 1 ? 'wizard.inHourOne' : 'wizard.inHoursMany', { n: fmt(hours) })}
         </Text>
       </Pressable>
@@ -72,7 +82,7 @@ export function InHoursChip({
         accessibilityRole="button"
         accessibilityLabel={t('wizard.changeHours')}
         hitSlop={6}
-        style={[st.chipArrow, { borderLeftColor: selected ? 'rgba(255,255,255,0.4)' : c.border }]}
+        style={[st.chipArrow, bare && st.bareArrow, { borderLeftColor: selected ? 'rgba(255,255,255,0.4)' : c.border }]}
       >
         <Ionicons name="chevron-down" size={16} color={fg} />
       </Pressable>
@@ -94,9 +104,7 @@ export function InHoursChip({
                   accessibilityRole="menuitem"
                   style={({ pressed }) => [st.menuItem, { backgroundColor: active || pressed ? c.chip : 'transparent' }]}
                 >
-                  <Text style={{ color: active ? c.primary : c.text, fontWeight: active ? '700' : '500', fontSize: typeScale.body }}>
-                    {fmt(h)}
-                  </Text>
+                  <Text style={{ color: active ? c.primary : c.text, fontWeight: active ? '700' : '500', fontSize: typeScale.body }}>{fmt(h)}</Text>
                   {active ? <Ionicons name="checkmark" size={18} color={c.primary} /> : null}
                 </Pressable>
               );
@@ -122,8 +130,11 @@ export function CustomWhenSheet({
   title,
   confirmLabel,
   after,
+  startWithTime,
 }: {
   visible: boolean;
+  /** Με initialDay: ανοίγει στη μέρα αυτή αλλά ΜΕ ώρα (π.χ. «Αύριο» → «🕘 Ώρα») */
+  startWithTime?: boolean;
   /** Ο διακόπτης «Χωρίς ώρα» (όχι για τη λήξη) */
   allowNoTime?: boolean;
   title?: string;
@@ -156,7 +167,9 @@ export function CustomWhenSheet({
       const off = dayOffsetOf(n, d);
       if (off >= 0 && off < CUSTOM_DAYS) {
         next = { ...next, dayOffset: off };
-        timeless = true;
+        timeless = !startWithTime;
+        // Με ώρα: αν η προεπιλεγμένη ώρα έχει περάσει σήμερα, η επόμενη ελεύθερη
+        if (startWithTime && isPastSlot(n, off, next.hour, next.minute)) next = defaultCustom(n);
       }
     } else if (initial && new Date(initial).getTime() > n.getTime()) {
       const d = new Date(initial);
@@ -167,7 +180,7 @@ export function CustomWhenSheet({
     setNoTime(timeless);
     const shown = dayTime(n, next.dayOffset, 0, 0);
     setMonth({ y: shown.getFullYear(), m: shown.getMonth() });
-  }, [visible, initial, initialDay]);
+  }, [visible, initial, initialDay, startWithTime]);
 
   const hours = Array.from({ length: 24 }, (_, i) => i);
   const minutes = Array.from({ length: 60 / MINUTE_STEP }, (_, i) => i * MINUTE_STEP);
@@ -213,8 +226,7 @@ export function CustomWhenSheet({
   const lastOff = dayOffsetOf(now, new Date(month.y, month.m + 1, 0));
   const canPrev = firstOff > 0;
   const canNext = lastOff < CUSTOM_DAYS - 1;
-  const shift = (delta: number) =>
-    setMonth(({ y, m }) => ({ y: new Date(y, m + delta, 1).getFullYear(), m: new Date(y, m + delta, 1).getMonth() }));
+  const shift = (delta: number) => setMonth(({ y, m }) => ({ y: new Date(y, m + delta, 1).getFullYear(), m: new Date(y, m + delta, 1).getMonth() }));
   const weekdayLabels = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale, { weekday: 'narrow' })); // 1/1/2024 = Δευτέρα
 
   return (
@@ -232,23 +244,11 @@ export function CustomWhenSheet({
     >
       {/* Μήνας: ‹ Νοέμβριος 2026 › */}
       <View style={st.monthRow}>
-        <Pressable
-          onPress={() => shift(-1)}
-          disabled={!canPrev}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel={t('wizard.prevMonth')}
-        >
+        <Pressable onPress={() => shift(-1)} disabled={!canPrev} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('wizard.prevMonth')}>
           <Ionicons name="chevron-back" size={22} color={canPrev ? c.text : c.border} />
         </Pressable>
         <Text style={{ color: c.text, fontWeight: '700', fontSize: typeScale.body, textTransform: 'capitalize' }}>{monthTitle}</Text>
-        <Pressable
-          onPress={() => shift(1)}
-          disabled={!canNext}
-          hitSlop={10}
-          accessibilityRole="button"
-          accessibilityLabel={t('wizard.nextMonth')}
-        >
+        <Pressable onPress={() => shift(1)} disabled={!canNext} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('wizard.nextMonth')}>
           <Ionicons name="chevron-forward" size={22} color={canNext ? c.text : c.border} />
         </Pressable>
       </View>
@@ -276,12 +276,7 @@ export function CustomWhenSheet({
                 accessibilityState={{ selected, disabled: !enabled }}
                 style={st.dayCell}
               >
-                <View
-                  style={[
-                    st.dayCircle,
-                    selected ? { backgroundColor: c.primary } : isToday ? { borderWidth: 1.5, borderColor: c.primary } : null,
-                  ]}
-                >
+                <View style={[st.dayCircle, selected ? { backgroundColor: c.primary } : isToday ? { borderWidth: 1.5, borderColor: c.primary } : null]}>
                   <Text
                     style={{
                       color: selected ? c.primaryText : enabled ? c.text : c.border,
@@ -347,19 +342,99 @@ export function CustomWhenSheet({
   );
 }
 
-function Slot({
-  label,
-  selected,
-  disabled,
-  small,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  disabled?: boolean;
-  small?: boolean;
-  onPress: () => void;
-}) {
+/** «🔁 Μία φορά ▾» — dropdown με τους κανόνες επανάληψης */
+export function RepeatChip({ value, baseDate, onChange }: { value: Repeat | null; baseDate: Date; onChange: (r: Repeat | null) => void }) {
+  const { t } = useTranslation();
+  const c = useTheme();
+  const locale = useLocale();
+  const { width } = useWindowDimensions();
+  const anchor = useRef<ComponentRef<typeof View>>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; w: number } | null>(null);
+  const on = !!value;
+  const fg = on ? c.primaryText : c.text;
+  const openMenu = () => anchor.current?.measureInWindow((x, y, w, h) => setMenu({ x, y: y + h + 4, w: Math.max(w, 200) }));
+  const options: (Repeat | null)[] = [null, ...REPEAT_RULES.map((rule) => ({ rule, days: rule === 'weekly' ? [isoDow(baseDate)] : [] }))];
+  return (
+    <View ref={anchor} collapsable={false}>
+      <Pressable
+        onPress={openMenu}
+        accessibilityRole="button"
+        accessibilityLabel={`${t('repeat.title')}: ${repeatLabel(t, locale, value)}`}
+        style={({ pressed }) => [st.smallChip, { backgroundColor: on ? c.primary : c.chip, opacity: pressed ? 0.7 : 1 }]}
+      >
+        <Ionicons name="repeat" size={16} color={fg} />
+        <Text style={{ color: fg, fontWeight: on ? '600' : '400', fontSize: typeScale.small }} numberOfLines={1}>
+          {repeatLabel(t, locale, value)}
+        </Text>
+        <Ionicons name="chevron-down" size={14} color={fg} />
+      </Pressable>
+      <Modal visible={!!menu} transparent animationType="fade" onRequestClose={() => setMenu(null)}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenu(null)} accessibilityLabel="close" />
+        {menu ? (
+          <View
+            style={[
+              st.menu,
+              { left: Math.max(8, Math.min(menu.x, width - menu.w - 8)), top: menu.y, minWidth: menu.w, backgroundColor: c.card, borderColor: c.border },
+            ]}
+          >
+            {options.map((opt) => {
+              const active = (opt?.rule ?? null) === (value?.rule ?? null);
+              return (
+                <Pressable
+                  key={opt?.rule ?? 'never'}
+                  onPress={() => {
+                    setMenu(null);
+                    // Ίδιο «κάθε εβδομάδα» → κρατά τις μέρες που είχε διαλέξει
+                    onChange(opt && active && value ? value : opt);
+                  }}
+                  accessibilityRole="menuitem"
+                  style={({ pressed }) => [st.menuItem, { backgroundColor: active || pressed ? c.chip : 'transparent' }]}
+                >
+                  <Text style={{ color: active ? c.primary : c.text, fontWeight: active ? '700' : '500', fontSize: typeScale.body }}>
+                    {opt?.rule === 'weekly' ? t('repeat.weekly') : repeatLabel(t, locale, opt)}
+                  </Text>
+                  {active ? <Ionicons name="checkmark" size={18} color={c.primary} /> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+      </Modal>
+    </View>
+  );
+}
+
+/** Δ Τ Τ Π Π Σ Κ — ποιες μέρες της εβδομάδας (τουλάχιστον μία) */
+export function WeekdayPicker({ days, onChange }: { days: number[]; onChange: (days: number[]) => void }) {
+  const c = useTheme();
+  const locale = useLocale();
+  return (
+    <View style={st.weekdays}>
+      {[1, 2, 3, 4, 5, 6, 7].map((d) => {
+        const on = days.includes(d);
+        return (
+          <Pressable
+            key={d}
+            onPress={() => {
+              const next = on ? days.filter((x) => x !== d) : [...days, d].sort();
+              if (next.length) onChange(next);
+            }}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel={weekdayName(d, locale)}
+            style={({ pressed }) => [st.weekday, { backgroundColor: on ? c.primary : c.chip, opacity: pressed ? 0.7 : 1 }]}
+          >
+            <Text style={{ color: on ? c.primaryText : c.text, fontWeight: on ? '700' : '500', fontSize: typeScale.small }}>
+              {weekdayName(d, locale, 'short').slice(0, 2)}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function Slot({ label, selected, disabled, small, onPress }: { label: string; selected: boolean; disabled?: boolean; small?: boolean; onPress: () => void }) {
   const c = useTheme();
   return (
     <Pressable
@@ -391,6 +466,9 @@ function Slot({
 const st = StyleSheet.create({
   chip: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.pill, overflow: 'hidden' },
   chipMain: { paddingVertical: space.sm, paddingLeft: 14, paddingRight: 8 },
+  bare: { flex: 1 },
+  bareMain: { flex: 1, paddingVertical: 7, paddingLeft: 8, paddingRight: 2, alignItems: 'center' },
+  bareArrow: { paddingVertical: 7, paddingLeft: 4, paddingRight: 8, borderLeftWidth: 0 },
   chipArrow: {
     paddingVertical: space.sm,
     paddingLeft: 6,
@@ -432,6 +510,9 @@ const st = StyleSheet.create({
   dayCircle: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: space.md, paddingTop: space.md, borderTopWidth: 1 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  smallChip: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: radius.pill, paddingVertical: 7, paddingHorizontal: 12 },
+  weekdays: { flexDirection: 'row', justifyContent: 'space-between', gap: 4 },
+  weekday: { flex: 1, maxWidth: 44, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   slot: { borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: 14 },
   slotSmall: { borderRadius: radius.sm, width: 48, paddingVertical: 8, alignItems: 'center' },
 });

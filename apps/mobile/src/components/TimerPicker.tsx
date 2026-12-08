@@ -76,8 +76,9 @@ export function Wheel<T extends string | number>({
         style={{ position: 'absolute', left: 4, right: 4, top: PAD, height: ITEM_H, borderRadius: radius.md, backgroundColor: c.chip }}
       />
       <ScrollView
-        ref={ref}
         showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        ref={ref}
         snapToInterval={ITEM_H}
         decelerationRate="fast"
         onScroll={onScroll}

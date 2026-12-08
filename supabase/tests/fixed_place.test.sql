@@ -50,7 +50,7 @@ reset role;
 -- «Χωρίς μέρος»: ούτε μαγαζί ούτε αφετηρίες (και αγνοεί αφετηρία αν σταλεί)
 select test.login(:'O');
 set role authenticated;
-select public.create_outing('cinema', 'athens', null, null, '{"lat":37.97,"lng":23.73,"mode":"walk"}', array[:'P']::uuid[], '[{"name":"Μάκης"}]',
+select public.create_outing('show', 'athens', null, null, '{"lat":37.97,"lng":23.73,"mode":"walk"}', array[:'P']::uuid[], '[{"name":"Μάκης"}]',
                             null, null, null, false, true) as noplace \gset
 select test.ok((select place_mode from public.my_outings() where id = :'noplace') = 'none', 'place_mode = none');
 select test.ok((select venue_name from public.my_outings() where id = :'noplace') is null, 'χωρίς μέρος');

@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { Alert, FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { Avatar, AvatarStack } from '@/components/Avatar';
 import { FriendGroupSheet } from '@/components/FriendGroupSheet';
+import { SearchBar } from '@/components/SearchBar';
 import { Sheet } from '@/components/Sheet';
 import { SwipeRow } from '@/components/SwipeRow';
 import { AppText as Text, Body, Button, Input, Screen, useTheme } from '@/components/ui';
@@ -20,11 +21,13 @@ import { useAuth } from '@/lib/auth';
 import { confirmAction } from '@/lib/confirm';
 import { acceptedFriends, deleteFriendGroup, removeFriendship, useFriendships, useMyGroups, type Profile } from '@/lib/friends';
 import { openModerationMenu } from '@/lib/moderation';
+import { matches } from '@/lib/search';
 import { errorMessage } from '@/lib/outings';
 import { useMyProfile } from '@/lib/profile';
 import { APP_INVITE_URL, inviteToApp } from '@/lib/share';
 import { supabase } from '@/lib/supabase';
 import { useOuting } from '@/store/outing';
+import { PullRefresh } from '@/components/PullRefresh';
 
 type Tab = 'friends' | 'groups' | 'requests' | 'add';
 const TABS: Tab[] = ['friends', 'groups', 'requests', 'add'];
@@ -38,6 +41,8 @@ export default function Friends() {
   const qc = useQueryClient();
   const outing = useOuting();
   const [tab, setTab] = useState<Tab>('friends');
+  /** 🔍 Ανά καρτέλα (καθαρίζει όταν αλλάζεις καρτέλα) */
+  const [query, setQuery] = useState('');
   const friendships = useFriendships(me);
   const groups = useMyGroups(me);
 
@@ -62,6 +67,19 @@ export default function Friends() {
   const incoming = rows.filter((r) => r.status === 'pending' && r.addressee_id === me);
   const outgoing = rows.filter((r) => r.status === 'pending' && r.requester_id === me);
   const refresh = () => qc.invalidateQueries({ queryKey: ['friendships'] });
+  const allGroups = groups.data ?? [];
+  const requests = [...incoming.map((r) => ({ dir: 'in' as const, p: r.requester })), ...outgoing.map((r) => ({ dir: 'out' as const, p: r.addressee }))];
+  const shownFriends = friends.filter((f) => matches(query, f.display_name, f.username));
+  const shownGroups = allGroups.filter((g) => matches(query, g.name, g.members.map((m) => m.display_name).join(' ')));
+  const shownRequests = requests.filter((r) => matches(query, r.p.display_name, r.p.username));
+  const shownIncoming = shownRequests.filter((r) => r.dir === 'in').length;
+  /** Σε όλες τις καρτέλες εκτός από «Προσθήκη» (εκείνη έχει τη δική της αναζήτηση username) */
+  const searchable = tab !== 'add';
+  const noResults = query.trim() ? (
+    <Body muted style={{ padding: 20 }}>
+      {t('search.noResults', { q: query.trim() })}
+    </Body>
+  ) : undefined;
 
   /** Νέα έξοδος με προσκεκλημένους φίλους ή ομάδες */
   const newOuting = (people: Profile[], withGroups: FriendGroup[] = []) => {
@@ -108,6 +126,7 @@ export default function Friends() {
               key={k}
               onPress={() => {
                 setTab(k);
+                setQuery('');
                 setSelected(null);
                 setSwiped(null);
               }}
@@ -131,10 +150,23 @@ export default function Friends() {
         })}
       </View>
 
+      {searchable ? (
+        <SearchBar
+          value={query}
+          onChangeText={setQuery}
+          placeholder={t(tab === 'groups' ? 'search.groups' : tab === 'requests' ? 'search.requests' : 'search.friends')}
+          style={{ marginHorizontal: 16, marginTop: 10 }}
+        />
+      ) : null}
+
       {tab === 'friends' ? (
         <>
           <FlatList
-            data={friends}
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
+            refreshControl={<PullRefresh />}
+            data={shownFriends}
+            keyboardShouldPersistTaps="handled"
             keyExtractor={(f) => f.id}
             contentContainerStyle={{ paddingVertical: 8, paddingBottom: selected ? 110 : 24 }}
             ListHeaderComponent={
@@ -145,7 +177,9 @@ export default function Friends() {
               ) : undefined
             }
             ListEmptyComponent={
-              friendships.isLoading ? undefined : (
+              friendships.isLoading ? undefined : friends.length ? (
+                noResults
+              ) : (
                 <Empty icon="people-outline" text={t('friends.empty')} action={t('friends.tab_add')} onAction={() => setTab('add')} />
               )
             }
@@ -180,7 +214,13 @@ export default function Friends() {
           {/* Επιλογή πολλών → ενέργειες κάτω */}
           {selected ? (
             <View style={[st.selectBar, { backgroundColor: c.card, borderTopColor: c.border }]}>
-              <Pressable onPress={() => setSelected(null)} accessibilityRole="button" accessibilityLabel={t('common.cancel')} hitSlop={8} style={{ padding: 6 }}>
+              <Pressable
+                onPress={() => setSelected(null)}
+                accessibilityRole="button"
+                accessibilityLabel={t('common.cancel')}
+                hitSlop={8}
+                style={{ padding: 6 }}
+              >
                 <Ionicons name="close" size={24} color={c.text} />
               </Pressable>
               <Text style={{ color: c.text, fontWeight: '700', marginRight: 'auto' }}>{selected.length}</Text>
@@ -203,7 +243,11 @@ export default function Friends() {
       {tab === 'groups' ? (
         <>
           <FlatList
-            data={groups.data ?? []}
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
+            refreshControl={<PullRefresh />}
+            data={shownGroups}
+            keyboardShouldPersistTaps="handled"
             keyExtractor={(g) => g.id}
             contentContainerStyle={{ paddingVertical: 8, paddingBottom: 96 }}
             ListHeaderComponent={
@@ -214,7 +258,9 @@ export default function Friends() {
               ) : undefined
             }
             ListEmptyComponent={
-              groups.isLoading ? undefined : (
+              groups.isLoading ? undefined : allGroups.length ? (
+                noResults
+              ) : (
                 <Empty icon="people-circle-outline" text={t('friends.groupsEmpty')} action={t('friends.newGroup')} onAction={() => setGroupEdit({})} />
               )
             }
@@ -255,12 +301,18 @@ export default function Friends() {
 
       {tab === 'requests' ? (
         <FlatList
-          data={[...incoming.map((r) => ({ dir: 'in' as const, p: r.requester })), ...outgoing.map((r) => ({ dir: 'out' as const, p: r.addressee }))]}
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          refreshControl={<PullRefresh />}
+          data={shownRequests}
+          keyboardShouldPersistTaps="handled"
           keyExtractor={(r) => `${r.dir}:${r.p.id}`}
           contentContainerStyle={{ paddingVertical: 8 }}
-          ListEmptyComponent={friendships.isLoading ? undefined : <Empty icon="mail-open-outline" text={t('friends.noRequests')} />}
+          ListEmptyComponent={
+            friendships.isLoading ? undefined : requests.length ? noResults : <Empty icon="mail-open-outline" text={t('friends.noRequests')} />
+          }
           renderItem={({ item, index }) => {
-            const header = index === 0 || (item.dir === 'out' && index === incoming.length);
+            const header = index === 0 || (item.dir === 'out' && index === shownIncoming);
             return (
               <>
                 {header ? <SectionLabel>{item.dir === 'in' ? t('friends.requests') : t('friends.sentRequests')}</SectionLabel> : null}
@@ -294,8 +346,24 @@ export default function Friends() {
               <Avatar name={actionFor.display_name} url={actionFor.avatar_url} seed={actionFor.id} size={64} />
               <Text style={{ color: c.muted }}>@{actionFor.username}</Text>
             </View>
-            <SheetAction icon="chatbubble-outline" label={t('friends.message')} onPress={() => { const f = actionFor; setActionFor(null); openChat(f.id); }} />
-            <SheetAction icon="add-circle-outline" label={t('wizard.newOuting')} onPress={() => { const f = actionFor; setActionFor(null); newOuting([f]); }} />
+            <SheetAction
+              icon="chatbubble-outline"
+              label={t('friends.message')}
+              onPress={() => {
+                const f = actionFor;
+                setActionFor(null);
+                openChat(f.id);
+              }}
+            />
+            <SheetAction
+              icon="add-circle-outline"
+              label={t('wizard.newOuting')}
+              onPress={() => {
+                const f = actionFor;
+                setActionFor(null);
+                newOuting([f]);
+              }}
+            />
             <SheetAction
               icon="flag-outline"
               label={t('friends.reportBlock')}
@@ -305,7 +373,16 @@ export default function Friends() {
                 openModerationMenu({ id: f.id, name: f.display_name }, { onBlocked: refresh });
               }}
             />
-            <SheetAction icon="person-remove-outline" label={t('friends.remove')} danger onPress={() => { const f = actionFor; setActionFor(null); askRemove(f); }} />
+            <SheetAction
+              icon="person-remove-outline"
+              label={t('friends.remove')}
+              danger
+              onPress={() => {
+                const f = actionFor;
+                setActionFor(null);
+                askRemove(f);
+              }}
+            />
           </View>
         ) : null}
       </Sheet>
@@ -314,8 +391,24 @@ export default function Friends() {
       <Sheet visible={!!groupAction} title={groupAction?.name ?? ''} onClose={() => setGroupAction(null)}>
         {groupAction ? (
           <View style={{ gap: 4 }}>
-            <SheetAction icon="add-circle-outline" label={t('wizard.newOuting')} onPress={() => { const g = groupAction; setGroupAction(null); newOuting([], [g]); }} />
-            <SheetAction icon="create-outline" label={t('friends.editGroup')} onPress={() => { const g = groupAction; setGroupAction(null); setGroupEdit({ group: g }); }} />
+            <SheetAction
+              icon="add-circle-outline"
+              label={t('wizard.newOuting')}
+              onPress={() => {
+                const g = groupAction;
+                setGroupAction(null);
+                newOuting([], [g]);
+              }}
+            />
+            <SheetAction
+              icon="create-outline"
+              label={t('friends.editGroup')}
+              onPress={() => {
+                const g = groupAction;
+                setGroupAction(null);
+                setGroupEdit({ group: g });
+              }}
+            />
             <SheetAction
               icon="trash-outline"
               label={t('friends.deleteGroup')}
@@ -416,7 +509,12 @@ function AddFriend({ me, knownIds, onSent }: { me: string; knownIds: Set<string>
     queryKey: ['profile-search', term],
     enabled: term.length >= 3,
     queryFn: async () => {
-      const { data, error } = await supabase.from('profiles').select('id, username, display_name, avatar_url').ilike('username', `${term}%`).neq('id', me).limit(15);
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, username, display_name, avatar_url')
+        .ilike('username', `${term}%`)
+        .neq('id', me)
+        .limit(15);
       if (error) throw error;
       return data as Profile[];
     },
@@ -441,22 +539,34 @@ function AddFriend({ me, knownIds, onSent }: { me: string; knownIds: Set<string>
 
   return (
     <FlatList
+      showsVerticalScrollIndicator={false}
+      showsHorizontalScrollIndicator={false}
       data={term.length >= 3 ? (results.data ?? []) : []}
       keyExtractor={(p) => p.id}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ paddingVertical: 12 }}
       ListHeaderComponent={
         <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 6 }}>
-          <Input value={search} onChangeText={setSearch} placeholder={t('friends.search')} autoCapitalize="none" autoCorrect={false} />
+          <Input clearable value={search} onChangeText={setSearch} placeholder={t('friends.search')} autoCapitalize="none" autoCorrect={false} />
           {profile.data?.username ? (
             <Body muted style={{ fontSize: 12 }}>
               {t('friends.myUsername', { username: profile.data.username })}
             </Body>
           ) : null}
-          {term.length > 0 && term.length < 3 ? <Body muted style={{ fontSize: 12 }}>{t('friends.min3')}</Body> : null}
+          {term.length > 0 && term.length < 3 ? (
+            <Body muted style={{ fontSize: 12 }}>
+              {t('friends.min3')}
+            </Body>
+          ) : null}
         </View>
       }
-      ListEmptyComponent={term.length >= 3 && results.data && !results.isLoading ? <Body muted style={{ paddingHorizontal: 16 }}>{t('friends.noResults')}</Body> : undefined}
+      ListEmptyComponent={
+        term.length >= 3 && results.data && !results.isLoading ? (
+          <Body muted style={{ paddingHorizontal: 16 }}>
+            {t('friends.noResults')}
+          </Body>
+        ) : undefined
+      }
       renderItem={({ item }) => (
         <View style={st.row}>
           <Avatar name={item.display_name} url={item.avatar_url} seed={item.id} size={44} />
@@ -475,7 +585,9 @@ function AddFriend({ me, knownIds, onSent }: { me: string; knownIds: Set<string>
       )}
       ListFooterComponent={
         <View style={{ padding: 16, gap: 8, marginTop: 8 }}>
-          <Body muted style={{ fontSize: 13 }}>{t('friends.notOnApp')}</Body>
+          <Body muted style={{ fontSize: 13 }}>
+            {t('friends.notOnApp')}
+          </Body>
           <Button variant="secondary" title={copied ? t('wizard.inviteCopied') : t('wizard.inviteToApp')} onPress={invite} />
         </View>
       }
@@ -485,7 +597,22 @@ function AddFriend({ me, knownIds, onSent }: { me: string; knownIds: Set<string>
 
 function SectionLabel({ children }: { children: ReactNode }) {
   const c = useTheme();
-  return <Text style={{ color: c.muted, fontWeight: '700', fontSize: 12, letterSpacing: 0.6, textTransform: 'uppercase', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}>{children}</Text>;
+  return (
+    <Text
+      style={{
+        color: c.muted,
+        fontWeight: '700',
+        fontSize: 12,
+        letterSpacing: 0.6,
+        textTransform: 'uppercase',
+        paddingHorizontal: 16,
+        paddingTop: 12,
+        paddingBottom: 4,
+      }}
+    >
+      {children}
+    </Text>
+  );
 }
 
 function Empty({ icon, text, action, onAction }: { icon: IconName; text: string; action?: string; onAction?: () => void }) {
@@ -493,7 +620,9 @@ function Empty({ icon, text, action, onAction }: { icon: IconName; text: string;
   return (
     <View style={{ alignItems: 'center', padding: 32, gap: 12 }}>
       <Ionicons name={icon} size={48} color={c.muted} />
-      <Body muted style={{ textAlign: 'center' }}>{text}</Body>
+      <Body muted style={{ textAlign: 'center' }}>
+        {text}
+      </Body>
       {action && onAction ? <SmallButton label={action} primary onPress={onAction} /> : null}
     </View>
   );
@@ -548,7 +677,15 @@ function SheetAction({ icon, label, onPress, danger }: { icon: IconName; label: 
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 13, paddingHorizontal: 6, borderRadius: 10, backgroundColor: pressed ? c.chip : 'transparent' })}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        paddingVertical: 13,
+        paddingHorizontal: 6,
+        borderRadius: 10,
+        backgroundColor: pressed ? c.chip : 'transparent',
+      })}
     >
       <Ionicons name={icon} size={22} color={color} />
       <Text style={{ color, fontWeight: '600', fontSize: 16 }}>{label}</Text>

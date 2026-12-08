@@ -38,8 +38,12 @@ export const PEAK_WINDOWS: Record<Activity, Window[]> = {
     { days: [0], from: '13:30', to: '16:30' },
   ],
   drinks: [{ days: [4, ...FRI_SAT], from: '22:00', to: '02:00' }],
-  cinema: [{ days: [5, 6, 0], from: '19:00', to: '23:00' }],
-  theater: [{ days: [5, 6, 0], from: '20:00', to: '23:30' }],
+  show: [{ days: [5, 6, 0], from: '19:00', to: '23:30' }],
+  play: [{ days: [5, 6, 0], from: '18:00', to: '23:00' }],
+  sport: [
+    { days: [1, 2, 3, 4, 5], from: '18:00', to: '22:00' },
+    { days: [6, 0], from: '10:00', to: '13:00' },
+  ],
 };
 
 const hm = (s: string) => {
@@ -59,13 +63,7 @@ export function isPeak(activity: Activity, at: Date, timeZone: string): boolean 
   });
 }
 
-export function crowdHint(input: {
-  venue: Venue;
-  activity: Activity;
-  groupSize: number;
-  at: Date;
-  timeZone: string;
-}): CrowdHint | undefined {
+export function crowdHint(input: { venue: Venue; activity: Activity; groupSize: number; at: Date; timeZone: string }): CrowdHint | undefined {
   const { venue, activity, groupSize, at, timeZone } = input;
   const groupFactor = clamp01((groupSize - 3) / 7); // 4 → 0.14, 6 → 0.43, 10+ → 1
   if (groupFactor === 0) return undefined;

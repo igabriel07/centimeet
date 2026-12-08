@@ -25,7 +25,12 @@ export function AuthScreen({ children, onBack }: { children: ReactNode; onBack?:
               <Ionicons name="chevron-back" size={26} color={c.text} />
             </Pressable>
           )}
-          <ScrollView contentContainerStyle={st.scroll} keyboardShouldPersistTaps="handled">
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={st.scroll}
+            keyboardShouldPersistTaps="handled"
+          >
             {children}
           </ScrollView>
         </KeyboardAvoidingView>
@@ -45,17 +50,7 @@ export function AuthHeader({ title, subtitle }: { title: string; subtitle?: stri
 }
 
 /** Πεδίο με ετικέτα και μήνυμα λάθους από κάτω */
-export function Field({
-  label,
-  error,
-  hint,
-  children,
-}: {
-  label: string;
-  error?: AuthFieldError;
-  hint?: string;
-  children: ReactNode;
-}) {
+export function Field({ label, error, hint, children }: { label: string; error?: AuthFieldError; hint?: string; children: ReactNode }) {
   const c = useTheme();
   const { t } = useTranslation();
   return (
@@ -153,10 +148,7 @@ export function ProviderButton({
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
       onPress={onPress}
       disabled={disabled || loading}
-      style={({ pressed }) => [
-        st.provider,
-        { backgroundColor: c.card, borderColor: c.border, opacity: disabled ? 0.5 : pressed ? 0.8 : 1 },
-      ]}
+      style={({ pressed }) => [st.provider, { backgroundColor: c.card, borderColor: c.border, opacity: disabled ? 0.5 : pressed ? 0.8 : 1 }]}
     >
       {loading ? <ActivityIndicator color={c.text} /> : <View style={st.providerIcon}>{icon}</View>}
       <AppText style={{ color: c.text, fontWeight: '600', fontSize: typeScale.button }}>{title}</AppText>
@@ -176,10 +168,7 @@ export function FormMessage({ error, info }: { error?: AuthErrorKey | null; info
   if (!error && !info) return null;
   const color = error ? c.danger : c.good;
   return (
-    <View
-      accessibilityLiveRegion="polite"
-      style={[st.message, { borderColor: color, backgroundColor: c.card }]}
-    >
+    <View accessibilityLiveRegion="polite" style={[st.message, { borderColor: color, backgroundColor: c.card }]}>
       <Ionicons name={error ? 'alert-circle-outline' : 'checkmark-circle-outline'} size={20} color={color} />
       <AppText style={{ color: c.text, flex: 1, fontSize: typeScale.small }}>{error ? t(`auth.${error}`) : info}</AppText>
     </View>
@@ -234,7 +223,12 @@ export function ResendCode({ onResend, cooldown = 60 }: { onResend: () => Promis
     const id = setTimeout(() => setLeft((s) => s - 1), 1000);
     return () => clearTimeout(id);
   }, [left]);
-  if (left > 0) return <Body muted style={{ textAlign: 'center', paddingVertical: 4 }}>{t('auth.resendIn', { s: left })}</Body>;
+  if (left > 0)
+    return (
+      <Body muted style={{ textAlign: 'center', paddingVertical: 4 }}>
+        {t('auth.resendIn', { s: left })}
+      </Body>
+    );
   return (
     <TextLink
       align="center"

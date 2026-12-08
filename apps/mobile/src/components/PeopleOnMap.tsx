@@ -21,13 +21,7 @@ export function PersonMarkers({ people }: { people: MapPerson[] }) {
     <>
       {people.map((p, i) =>
         p.origin ? (
-          <Marker
-            key={p.id}
-            coordinate={{ latitude: p.origin.lat, longitude: p.origin.lng }}
-            title={p.name}
-            anchor={{ x: 0.5, y: 0.5 }}
-            zIndex={10}
-          >
+          <Marker key={p.id} coordinate={{ latitude: p.origin.lat, longitude: p.origin.lng }} title={p.name} anchor={{ x: 0.5, y: 0.5 }} zIndex={10}>
             <View style={{ alignItems: 'center' }}>
               <View
                 style={{
@@ -63,8 +57,9 @@ export function PeopleLegend({ people, onFocus }: { people: MapPerson[]; onFocus
   if (!withOrigin.length) return null;
   return (
     <ScrollView
-      horizontal
+      showsVerticalScrollIndicator={false}
       showsHorizontalScrollIndicator={false}
+      horizontal
       style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: c.border, backgroundColor: c.card }}
       contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingVertical: 8, alignItems: 'center' }}
     >

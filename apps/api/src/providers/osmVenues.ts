@@ -26,7 +26,7 @@ export class OsmPlaces implements PlacesProvider {
     private fetchImpl: typeof fetch = fetch,
   ) {}
 
-  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: ActivityCategory): Promise<Venue[]> {
+  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: string): Promise<Venue[]> {
     const venues = (await osmVenues(center, activity, radiusM, this.cache, this.fetchImpl, category, this.overpassUrl).catch(() => [])).slice(0, max);
     // Το πλάνο (getVenue) τα βρίσκει εδώ χωρίς νέο Overpass
     await Promise.all(venues.map((v) => this.cache.set(`venue:${v.id}`, v, 24 * 60 * 60)));
@@ -122,7 +122,7 @@ export class HybridPlaces implements PlacesProvider {
     private log: (msg: string, extra?: Record<string, unknown>) => void = () => {},
   ) {}
 
-  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: ActivityCategory): Promise<Venue[]> {
+  async searchVenues(center: LatLng, activity: VenueActivity, radiusM: number, max: number, category?: string): Promise<Venue[]> {
     const osm = await this.osm.searchVenues(center, activity, radiusM, max, category);
     const known = await Promise.all(osm.map((v) => this.cache.get<CachedEnrichment>(`enrich:${v.id}`)));
 

@@ -1,10 +1,10 @@
-import { applyInvites, isValidCategory, MAX_PARTICIPANTS } from '@centimeet/shared';
+import { applyInvites, isValidCategory } from '@centimeet/shared';
 import type {
   AreaVenuesResponse,
   FriendGroup,
   InviteProfile,
   Activity,
-  ActivityCategory,
+  CategorySelection,
   CityId,
   LatLng,
   OriginInput,
@@ -37,7 +37,7 @@ type OutingDraft = {
   city: CityId;
   activity: Activity;
   /** Κατηγορία (π.χ. πίτσα) — χωρίς = «Όλα» */
-  category?: ActivityCategory;
+  category?: CategorySelection;
   departAt?: string;
   people: DraftPerson[];
   suggestions?: SuggestionsResponse;
@@ -49,8 +49,8 @@ type OutingDraft = {
   setAnyMode: (v: boolean) => void;
   setCity: (c: CityId) => void;
   /** Αλλάζει δραστηριότητα· η κατηγορία μένει μόνο αν ανήκει στη νέα δραστηριότητα */
-  setActivity: (a: Activity, category?: ActivityCategory) => void;
-  setCategory: (c?: ActivityCategory) => void;
+  setActivity: (a: Activity, category?: CategorySelection) => void;
+  setCategory: (c?: CategorySelection) => void;
   setDepartAt: (iso?: string) => void;
   addPerson: (p?: Partial<DraftPerson>) => void;
   /** Ομάδες φίλων που έχουν προσκληθεί */
@@ -69,7 +69,7 @@ type OutingDraft = {
     outingId: string;
     city: CityId;
     activity: Activity;
-    category?: ActivityCategory;
+    category?: CategorySelection;
     departAt?: string;
     people: DraftPerson[];
     suggestions: SuggestionsResponse;
@@ -87,7 +87,7 @@ const isBlank = (p: DraftPerson) => !p.name.trim() && !p.origin && !p.mode && !p
 const initial = () => ({
   city: useSettings.getState().defaultCity as CityId,
   activity: 'coffee' as Activity,
-  category: undefined as ActivityCategory | undefined,
+  category: undefined as CategorySelection | undefined,
   departAt: undefined,
   // Μόνο «Εγώ»· οι υπόλοιποι προστίθενται με «Πρόσθεσε άτομο» / πρόσκληση φίλων
   people: [{ id: newId(), name: '', isMe: true, mode: useSettings.getState().defaultMode ?? undefined }] as DraftPerson[],
@@ -121,7 +121,7 @@ export const useOuting = create<OutingDraft>((set) => ({
         groups: i.groups,
       }));
       const others = s.people.filter((p) => !p.userId || p.isMe);
-      return { people: [...others, ...invitees].slice(0, MAX_PARTICIPANTS), invitedGroups: groups };
+      return { people: [...others, ...invitees], invitedGroups: groups };
     }),
   updatePerson: (id, patch) => set((s) => ({ people: s.people.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
   // Το «Εγώ» δεν αφαιρείται
@@ -134,7 +134,7 @@ export const useOuting = create<OutingDraft>((set) => ({
       // Δεν υπάρχει «Εγώ»: παίρνει τη θέση μιας κενής κάρτας, αλλιώς μπαίνει πρώτο
       const blank = others.findIndex(isBlank);
       const rest = blank >= 0 ? others.filter((_, i) => i !== blank) : others;
-      return { people: [{ id: newId(), name, isMe: true }, ...rest].slice(0, MAX_PARTICIPANTS) };
+      return { people: [{ id: newId(), name, isMe: true }, ...rest] };
     }),
   setSuggestions: (suggestions) => set({ suggestions, plan: undefined }),
   addAreaVenues: (r) =>
@@ -191,13 +191,16 @@ export function toFixedSaveInput(people: DraftPerson[]) {
   const guests = people.filter((p) => !p.isMe && !p.userId && !isBlank(p));
   return {
     invitees: people.flatMap((p) => (p.userId && !p.isMe ? [p.userId] : [])),
+    // Όσοι καλούνται ΜΟΝΟ μέσω ομάδας (για το «Βάλε τους κατευθείαν»: μετράει η ρύθμιση «μέσω ομάδας»)
+    viaGroups: people.flatMap((p) => (p.userId && !p.isMe && !p.direct && (p.groups?.length ?? 0) > 0 ? [p.userId] : [])),
     guests: guests.map((p) => ({ name: p.name.trim() || `Άτομο ${people.indexOf(p) + 1}` })),
   };
 }
 
-export function toSaveInput(people: DraftPerson[], anyMode = false):
-  | { ok: true; me: OriginInput; invitees: string[]; guests: (OriginInput & { name: string })[] }
-  | { ok: false; error: 'needMe' | 'incomplete' } {
+export function toSaveInput(
+  people: DraftPerson[],
+  anyMode = false,
+): { ok: true; me: OriginInput; invitees: string[]; guests: (OriginInput & { name: string })[] } | { ok: false; error: 'needMe' | 'incomplete' } {
   const me = people.find((p) => p.isMe);
   if (!me) return { ok: false, error: 'needMe' };
   const guests = people.filter((p) => !p.isMe && !p.userId && !isBlank(p));

@@ -2,9 +2,12 @@
  * Βασικά δομικά στοιχεία της εφαρμογής. Η εμφάνιση (χρώματα, γραμματοσειρά, μεγέθη)
  * έρχεται από το src/theme.ts — εκεί κάνεις τις αλλαγές, όχι εδώ.
  */
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -18,6 +21,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { iconize } from '@/lib/icons';
 import { useSettings } from '@/lib/settings';
 import { fonts, palette, radius, space, TABLET_MIN_WIDTH, typeScale, type Colors } from '@/theme';
 
@@ -55,8 +59,17 @@ function withFont(style: StyleProp<TextStyle>): TextStyle {
 }
 
 /** Κείμενο με τη γραμματοσειρά της εφαρμογής (αντί για σκέτο <Text>) */
-export function AppText({ style, ...props }: TextProps) {
-  return <Text {...props} style={withFont(style)} />;
+export function AppText({ style, children, keepEmoji, ...props }: TextProps & { /** Μηνύματα χρηστών: τα emoji μένουν όπως είναι */ keepEmoji?: boolean }) {
+  const st = withFont(style);
+  const c = useTheme();
+  // Πολύχρωμα emoji → μονόχρωμα εικονίδια: σκούρο γκρι δίπλα σε κανονικό κείμενο·
+  // σε έγχρωμο/λευκό κείμενο (π.χ. κουμπιά, επιλεγμένα chips) παίρνουν το χρώμα του κειμένου
+  const iconColor = st.color === undefined || st.color === c.text ? c.icon : undefined;
+  return (
+    <Text {...props} style={st}>
+      {keepEmoji ? children : iconize(children, typeof st.fontSize === 'number' ? st.fontSize : 14, iconColor)}
+    </Text>
+  );
 }
 
 export function Screen({ children, style }: { children?: ReactNode; style?: ViewStyle }) {
@@ -64,9 +77,7 @@ export function Screen({ children, style }: { children?: ReactNode; style?: View
   const { contentMaxWidth, isTablet } = useResponsive();
   return (
     <View style={[{ flex: 1, backgroundColor: c.bg }, style]}>
-      <View style={{ flex: 1, width: '100%', maxWidth: isTablet ? undefined : contentMaxWidth, alignSelf: 'center' }}>
-        {children}
-      </View>
+      <View style={{ flex: 1, width: '100%', maxWidth: isTablet ? undefined : contentMaxWidth, alignSelf: 'center' }}>{children}</View>
     </View>
   );
 }
@@ -86,31 +97,23 @@ export function Body({
   muted,
   style,
   onPress,
+  keepEmoji,
 }: {
   children: ReactNode;
   muted?: boolean;
   style?: StyleProp<TextStyle>;
   onPress?: () => void;
+  keepEmoji?: boolean;
 }) {
   const c = useTheme();
   return (
-    <AppText onPress={onPress} style={[{ color: muted ? c.muted : c.text, fontSize: typeScale.body }, style]}>
+    <AppText onPress={onPress} keepEmoji={keepEmoji} style={[{ color: muted ? c.muted : c.text, fontSize: typeScale.body }, style]}>
       {children}
     </AppText>
   );
 }
 
-export function Card({
-  children,
-  onPress,
-  onLongPress,
-  style,
-}: {
-  children: ReactNode;
-  onPress?: () => void;
-  onLongPress?: () => void;
-  style?: ViewStyle;
-}) {
+export function Card({ children, onPress, onLongPress, style }: { children: ReactNode; onPress?: () => void; onLongPress?: () => void; style?: ViewStyle }) {
   const c = useTheme();
   const content = <View style={[s.card, { backgroundColor: c.card, borderColor: c.border }, style]}>{children}</View>;
   return onPress || onLongPress ? (
@@ -146,10 +149,16 @@ export function Button({
       disabled={disabled || loading}
       style={({ pressed }) => [s.button, { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.85 : 1 }]}
     >
+      {/* Κινητό: πάντα μία γραμμή — αν δεν χωράει (π.χ. μισό πλάτος), μικραίνει λίγο η γραμματοσειρά (στο web δεν υποστηρίζεται: αναδιπλώνεται) */}
       {loading ? (
         <ActivityIndicator color={fg} />
       ) : (
-        <AppText style={{ color: fg, fontWeight: '600', fontSize: typeScale.button }}>{title}</AppText>
+        <AppText
+          style={{ color: fg, fontWeight: '600', fontSize: typeScale.button }}
+          {...(Platform.OS === 'web' ? {} : { numberOfLines: 1, adjustsFontSizeToFit: true, minimumFontScale: 0.7 })}
+        >
+          {title}
+        </AppText>
       )}
     </Pressable>
   );
@@ -169,14 +178,68 @@ export function Chip({ label, selected, onPress }: { label: string; selected?: b
   );
 }
 
-export function Input(props: TextInputProps) {
+/**
+ * Πεδίο κειμένου. clearable (μπάρες αναζήτησης): ⓧ μέσα στο πεδίο, δεξιά, μόνο όταν έχει κείμενο — το καθαρίζει.
+ * clearInset: πόσο πιο αριστερά να μπει το ⓧ (αν υπάρχει άλλο κουμπί στη δεξιά άκρη του πεδίου).
+ */
+export function Input({ clearable, clearInset = 0, ...props }: TextInputProps & { clearable?: boolean; clearInset?: number }) {
   const c = useTheme();
+  const { t } = useTranslation();
+  const style = withFont(props.style);
+  if (!clearable)
+    return <TextInput placeholderTextColor={c.muted} {...props} style={[s.input, style, { color: c.text, backgroundColor: c.card, borderColor: c.border }]} />;
+  // Η διάταξη (flex, margin) πάει στο εξωτερικό πλαίσιο, ώστε το ⓧ να μένει μέσα στο πεδίο
+  const {
+    flex,
+    flexGrow,
+    flexShrink,
+    flexBasis,
+    alignSelf,
+    margin,
+    marginTop,
+    marginBottom,
+    marginLeft,
+    marginRight,
+    marginHorizontal,
+    marginVertical,
+    width,
+    ...inner
+  } = style;
+  const outer = {
+    flex,
+    flexGrow,
+    flexShrink,
+    flexBasis,
+    alignSelf,
+    margin,
+    marginTop,
+    marginBottom,
+    marginLeft,
+    marginRight,
+    marginHorizontal,
+    marginVertical,
+    width,
+  };
+  const pad = (typeof inner.paddingRight === 'number' ? inner.paddingRight : space.md) + 28;
   return (
-    <TextInput
-      placeholderTextColor={c.muted}
-      {...props}
-      style={[s.input, withFont(props.style), { color: c.text, backgroundColor: c.card, borderColor: c.border }]}
-    />
+    <View style={[outer, { justifyContent: 'center' }]}>
+      <TextInput
+        placeholderTextColor={c.muted}
+        {...props}
+        style={[s.input, inner, { paddingRight: pad, color: c.text, backgroundColor: c.card, borderColor: c.border }]}
+      />
+      {props.value ? (
+        <Pressable
+          onPress={() => props.onChangeText?.('')}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={t('search.clear')}
+          style={{ position: 'absolute', right: 8 + clearInset, padding: 4 }}
+        >
+          <Ionicons name="close-circle" size={20} color={c.muted} />
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 

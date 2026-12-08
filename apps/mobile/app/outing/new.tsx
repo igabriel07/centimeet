@@ -1,14 +1,9 @@
 import {
-  ACTIVITIES,
   categoriesFor,
   CITIES,
-  dayOffsetOf,
   dayTime,
-  favoriteWhen,
   inHours,
-  nextTimeOfDay,
   localDayKey,
-  MAX_PARTICIPANTS,
   respondByFrom,
   timerAllowed,
   durationMinutes,
@@ -19,17 +14,31 @@ import {
   type TransportMode,
   type InHours,
   type InviteProfile,
+  type FriendGroup,
   type FixedVenue,
   estimateMinutes,
   type PlaceMode,
   type RespondTimer,
 } from '@centimeet/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Switch, View, useWindowDimensions } from 'react-native';
+import {
+  Alert,
+  type GestureResponderEvent,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Switch,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { ActivityTiles } from '@/components/ActivityTiles';
+import { BlurBackdrop } from '@/components/BlurBackdrop';
 import { CategoryDropdown, CategoryPicker } from '@/components/CategoryPicker';
 import { FixedPlacePicker } from '@/components/FixedPlacePicker';
 import { OutingDetailsButton, OutingDetailsSheet, type OutingDetails } from '@/components/OutingDetails';
@@ -38,7 +47,9 @@ import { DurationField, DurationSheet } from '@/components/DurationPicker';
 import { InvitePicker } from '@/components/InvitePicker';
 import { acceptedFriends, useFriendships, useMyGroups } from '@/lib/friends';
 import { PlaceSearch } from '@/components/PlaceSearch';
-import { CustomWhenSheet, InHoursChip } from '@/components/WhenPicker';
+import { CustomWhenSheet, InHoursChip, RepeatChip, WeekdayPicker } from '@/components/WhenPicker';
+import { isoDow, repeatLabel, setOutingRepeat, type Repeat } from '@/lib/repeat';
+import { saveOutingNote } from '@/lib/notes';
 import { MODE_EMOJI } from '@/components/ModeEstimates';
 import { Avatar, AvatarStack } from '@/components/Avatar';
 import { AppText as Text, Body, Button, Card, Chip, Input, Label, Row, Screen, useTheme } from '@/components/ui';
@@ -48,7 +59,7 @@ import { useAuth } from '@/lib/auth';
 import { useMyProfile } from '@/lib/profile';
 import { APP_INVITE_URL, inviteToApp } from '@/lib/share';
 import { durationLabel } from '@/lib/duration';
-import { ACTIVITY_EMOJI, activityTitle, createOuting, errorMessage, fetchOutingHistory, outingKeys } from '@/lib/outings';
+import { activityTitle, createOuting, errorMessage, outingKeys } from '@/lib/outings';
 import { toFixedSaveInput, toParticipants, toSaveInput, useOuting, type DraftPerson } from '@/store/outing';
 
 /**
@@ -90,10 +101,22 @@ export default function NewOuting() {
         : whenKey === 'custom'
           ? customDay
           : undefined;
+  // 🔁 Επανάληψη: χρειάζεται μέρα ή ώρα (όχι «Τώρα»)
+  const [repeat, setRepeat] = useState<Repeat | null>(null);
+  const whenDate = whenKey === 'now' ? null : meetDay ? new Date(`${meetDay}T12:00:00`) : o.departAt ? new Date(o.departAt) : null;
+  const baseDow = whenDate ? isoDow(whenDate) : 0;
+  useEffect(() => {
+    if (!baseDow) setRepeat(null);
+    // «Κάθε εβδομάδα» με μία μέρα: ακολουθεί τη μέρα της συνάντησης
+    else setRepeat((r) => (r?.rule === 'weekly' && r.days.length === 1 && r.days[0] !== baseDow ? { ...r, days: [baseDow] } : r));
+  }, [baseDow]);
   // 📅 Από το Ημερολόγιο (?day=YYYY-MM-DD): προεπιλογή η μέρα που πατήθηκε (σήμερα → «Σήμερα»)
   const { day: dayParam, from: fromParam } = useLocalSearchParams<{ day?: string; from?: string }>();
   /** «Πού πάμε;»: κλειστό αν η δραστηριότητα διαλέχτηκε ήδη στην αρχική· ανοιχτό από οπουδήποτε αλλού */
-  const [whatOpen, setWhatOpen] = useState(fromParam !== 'home');
+  // Μόνο μία ενότητα ανοιχτή κάθε φορά (Τι · Πόλη · Πότε · Πού · Επιπλέον ρυθμίσεις)
+  const [openSection, setOpenSection] = useState<'what' | 'city' | 'when' | 'where' | 'extra' | null>(fromParam !== 'home' ? 'what' : null);
+  const toggleSection = (k: 'what' | 'city' | 'when' | 'where' | 'extra') => setOpenSection((cur) => (cur === k ? null : k));
+  const whatOpen = openSection === 'what';
   useEffect(() => {
     if (!dayParam || !/^\d{4}-\d{2}-\d{2}$/.test(dayParam) || dayParam < localDayKey(new Date())) return;
     o.setDepartAt(undefined);
@@ -107,15 +130,18 @@ export default function NewOuting() {
   }, [dayParam]);
   const [hours, setHours] = useState<InHours>(1);
   const [customOpen, setCustomOpen] = useState(false);
+  /** «🕘 Ώρα» σε επιλογή μόνο-μέρας (Σήμερα/Αύριο/…): το ημερολόγιο ανοίγει σε αυτή τη μέρα, με ώρα */
+  const [timeOpen, setTimeOpen] = useState(false);
 
   // «Επιπλέον ρυθμίσεις» (πάντα μαζεμένες στην αρχή): χρονόμετρο απάντησης
-  const [extraOpen, setExtraOpen] = useState(false);
+  // Και οι «Επιπλέον ρυθμίσεις» μετράνε ως ενότητα: ανοίγουν/κλείνουν μαζί με τις υπόλοιπες
+  const extraOpen = openSection === 'extra';
   const [timer, setTimer] = useState<RespondTimer | null>(null);
   // «Διαλέγω εγώ το μέρος»: χωρίς αφετηρίες — ο διοργανωτής ορίζει το μαγαζί/σημείο
   // «Πού;»: fair = δίκαιο σημείο · fixed = διαλέγω εγώ · none = χωρίς μέρος
   const [placeMode, setPlaceMode] = useState<PlaceMode>('none');
   /** «Πού;» κλειστό από προεπιλογή — στη γραμμή του τίτλου φαίνεται η επιλογή */
-  const [whereOpen, setWhereOpen] = useState(false);
+  const whereOpen = openSection === 'where';
   /** Χωρίς αφετηρίες (fixed / none): οι άλλοι απαντούν μόνο αν έρχονται */
   const fixedPlace = placeMode !== 'fair';
   const [venue, setVenue] = useState<FixedVenue | undefined>();
@@ -127,6 +153,8 @@ export default function NewOuting() {
   const [timerOpen, setTimerOpen] = useState(false);
   // Κρυφή λίστα καλεσμένων (προεπιλογή: όλοι βλέπουν όλους)
   const [hideParticipants, setHideParticipants] = useState(false);
+  // ✅ «Βάλε τους κατευθείαν»: μόνο «Διαλέγω εγώ» / «Χωρίς μέρος» και με καλεσμένους φίλους
+  const [directAdd, setDirectAdd] = useState(false);
   // ⏱ Διάρκεια εξόδου (λεπτά) — προαιρετική
   // ώρες ή μέρες (τροχός) ή «Άλλη» = ακριβής λήξη (ημερολόγιο + ώρα)
   const [duration, setDuration] = useState<Duration | null>(null);
@@ -141,6 +169,7 @@ export default function NewOuting() {
   const [details, setDetails] = useState<OutingDetails>({
     title: '',
     description: '',
+    notes: '',
   });
   const [detailsOpen, setDetailsOpen] = useState(false);
   const detailsInput = {
@@ -148,31 +177,40 @@ export default function NewOuting() {
     description: details.description || undefined,
   };
   // ⭐ Η «αγαπημένη» επιλογή ώρας του χρήστη (από τις εξόδους που οργάνωσε) — αλλιώς καμία έξτρα επιλογή
-  const history = useQuery({
-    queryKey: outingKeys.history,
-    enabled: !!me,
-    staleTime: 10 * 60_000,
-    queryFn: fetchOutingHistory,
-  });
-  const favorite = history.data ? favoriteWhen(history.data) : null;
-  const favoriteIso = () =>
-    favorite?.kind === 'hours'
-      ? inHours(new Date(), favorite.hours).toISOString()
-      : favorite
-        ? nextTimeOfDay(new Date(), favorite.hour, favorite.minute).toISOString()
-        : undefined;
   // Πόλη & Πότε: κλειστά από προεπιλογή — στη γραμμή του τίτλου φαίνεται η τρέχουσα επιλογή
-  const [cityOpen, setCityOpen] = useState(false);
-  const [whenOpen, setWhenOpen] = useState(false);
-  const favoriteLabel = (() => {
-    if (!favorite) return '';
-    if (favorite.kind === 'hours')
-      return `⭐ ${t('wizard.inHoursMany', { n: favorite.hours.toLocaleString(i18n.language?.startsWith('en') ? 'en-GB' : 'el-GR') })}`;
-    const at = nextTimeOfDay(new Date(), favorite.hour, favorite.minute);
-    const hm = `${String(favorite.hour).padStart(2, '0')}:${String(favorite.minute).padStart(2, '0')}`;
-    const today = dayOffsetOf(new Date(), at) === 0;
-    return `⭐ ${t(today ? (favorite.hour >= 18 ? 'wizard.tonight' : 'wizard.today') : 'wizard.tomorrow')} ${hm}`;
-  })();
+  const cityOpen = openSection === 'city';
+  const [invitedPeek, setInvitedPeek] = useState(false);
+
+  // «Πού;» ανοιχτό + πάτημα οπουδήποτε αλλού (όχι σύρσιμο/scroll) → κλείνει.
+  // Τα γεγονότα αγγίγματος «ανεβαίνουν»: πρώτα το «Πού;» σημειώνει ότι το πάτημα ήταν μέσα του, μετά η οθόνη αποφασίζει.
+  const tap = useRef<{ x: number; y: number; inside: boolean } | null>(null);
+  const markInside = () => {
+    if (tap.current) tap.current.inside = true;
+    else tap.current = { x: NaN, y: NaN, inside: true };
+  };
+  const tapDown = (x: number, y: number) => {
+    tap.current = { x, y, inside: !!tap.current?.inside };
+  };
+  const tapUp = (x: number, y: number) => {
+    const t0 = tap.current;
+    tap.current = null;
+    if (!t0 || t0.inside) return;
+    if (Math.hypot(x - t0.x, y - t0.y) > 10) return; // ήταν scroll
+    // Συναρτησιακά: αν στο μεταξύ το πάτημα άνοιξε άλλη ενότητα (π.χ. «Πότε»), μένει ανοιχτή
+    setOpenSection((cur) => (cur === 'where' ? null : cur));
+  };
+  const tapInsideWhere = Platform.OS === 'web' ? ({ onPointerDown: markInside } as object) : { onTouchStart: markInside };
+  const tapOutsideWhere =
+    Platform.OS === 'web'
+      ? ({
+          onPointerDown: (e: { nativeEvent: PointerEvent }) => tapDown(e.nativeEvent.pageX, e.nativeEvent.pageY),
+          onPointerUp: (e: { nativeEvent: PointerEvent }) => tapUp(e.nativeEvent.pageX, e.nativeEvent.pageY),
+        } as object)
+      : {
+          onTouchStart: (e: GestureResponderEvent) => tapDown(e.nativeEvent.pageX, e.nativeEvent.pageY),
+          onTouchEnd: (e: GestureResponderEvent) => tapUp(e.nativeEvent.pageX, e.nativeEvent.pageY),
+        };
+  const whenOpen = openSection === 'when';
   /** Επιλογή «μόνο μέρα» / «τώρα»: δεύτερο πάτημα → αποεπιλογή */
   const toggleDay = (key: 'now' | 'today' | 'tonight' | 'tomorrow') => {
     setWhenKey(whenKey === key ? null : key);
@@ -185,7 +223,18 @@ export default function NewOuting() {
       : whenKey === 'custom' && o.departAt
         ? `📅 ${new Date(o.departAt).toLocaleString(locale, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`
         : `📅 ${t('wizard.custom')}`;
-  const whenSummary =
+  /** Στο τμηματικό κουμπί: σύντομα («📅 15/12») */
+  const customShort =
+    whenKey === 'custom' && (customDay || o.departAt)
+      ? `📅 ${new Date(customDay ? `${customDay}T12:00:00` : o.departAt!).toLocaleDateString(locale, { day: 'numeric', month: 'numeric' })}`
+      : `📅 ${t('wizard.otherDay')}`;
+  /** «🕘 Ώρα» μόνο όταν διάλεξες μέρα χωρίς ώρα (ή άλλη μέρα, για αλλαγή ώρας) */
+  const showTimeChip = whenKey === 'today' || whenKey === 'tomorrow' || whenKey === 'custom';
+  const timeChipLabel =
+    whenKey === 'custom' && o.departAt
+      ? new Date(o.departAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+      : t('repeat.addTime');
+  const whenSummaryBase =
     whenKey === 'now' || whenKey === 'today' || whenKey === 'tonight' || whenKey === 'tomorrow'
       ? t(`wizard.${whenKey}`)
       : whenKey === 'hours'
@@ -194,9 +243,12 @@ export default function NewOuting() {
           })
         : whenKey === 'custom'
           ? customLabel
-          : whenKey === 'favorite'
-            ? favoriteLabel
-            : t('wizard.whenUnset');
+          : t('wizard.whenUnset');
+  // Με επανάληψη: σύντομα «🔁 Κάθε Τρίτη 21:00» (η μέρα φαίνεται από τον κανόνα)
+  const repeatTime = o.departAt ? new Date(o.departAt).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '';
+  const whenSummary = repeat
+    ? `🔁 ${repeatLabel(t, locale, repeat)}${repeatTime ? ` ${repeatTime}` : whenKey === 'tonight' ? ` · ${t('wizard.tonight')}` : ''}`
+    : whenSummaryBase;
 
   // «Πρόσκληση στην εφαρμογή»: μήνυμα + @username (για να σε προσθέσουν) + link λήψης
   const [copied, setCopied] = useState(false);
@@ -243,12 +295,35 @@ export default function NewOuting() {
     }
   }
 
+  const canDirect = (placeMode === 'fixed' || placeMode === 'none') && hasFriends;
+  const direct = directAdd && canDirect;
+
+  /** «Για όσους έρχονται»: μετά τη δημιουργία· αν αποτύχει, η συνάντηση μένει (ο διοργανωτής τις ξαναγράφει στη σελίδα της) */
+  async function applyNotes(id: string) {
+    try {
+      await saveOutingNote(id, details.notes);
+    } catch (e) {
+      Alert.alert(t('common.error'), errorMessage(e));
+    }
+  }
+
+  /** 🔁 Μετά τη δημιουργία· αν αποτύχει, η συνάντηση μένει (χωρίς επανάληψη) */
+  async function applyRepeat(id: string, opts?: { directAdd?: boolean; viaGroups?: string[] }) {
+    try {
+      await setOutingRepeat(id, repeat!, opts);
+    } catch {
+      Alert.alert(t('common.error'), t('repeat.setFailed'));
+    }
+    setRepeat(null);
+  }
+
   async function saveFixed() {
     if (placeMode === 'fixed' && !venue) {
       Alert.alert(t('fixed.needVenue'));
       return;
     }
     setSaving(true);
+    const fixedInput = toFixedSaveInput(o.people);
     try {
       const id = await createOuting({
         activity: o.activity,
@@ -257,29 +332,34 @@ export default function NewOuting() {
         meetAt: o.departAt,
         meetDay,
         meetPart: whenKey === 'tonight' ? 'evening' : undefined,
-        respondBy: timer ? respondByFrom(new Date(), timerMinutes(timer)).toISOString() : undefined,
+        respondBy: timer && !direct ? respondByFrom(new Date(), timerMinutes(timer)).toISOString() : undefined,
         hideParticipants,
+        directAdd: direct,
         venue: placeMode === 'fixed' ? venue : undefined,
         noPlace: placeMode === 'none',
         ...durationInput,
         ...detailsInput,
-        ...toFixedSaveInput(o.people),
+        ...fixedInput,
       });
+      if (details.notes) await applyNotes(id);
+      if (repeat && whenDate) await applyRepeat(id, { directAdd: direct, viaGroups: fixedInput.viaGroups });
       qc.invalidateQueries({ queryKey: outingKeys.mine });
       qc.invalidateQueries({ queryKey: outingKeys.history });
       const invited = hasFriends;
       o.reset();
       setTimer(null);
       setHideParticipants(false);
+      setDirectAdd(false);
       setVenue(undefined);
       setDuration(null);
-      setDetails({ title: '', description: '' });
+      setDetails({ title: '', description: '', notes: '' });
       setPlaceMode('none');
       if (invited) {
         // Όπως η κανονική πρόσκληση: κλείνει → αρχική
         if (router.canDismiss()) router.dismissAll();
         else router.replace('/(tabs)');
-        Alert.alert(t('wizard.inviteSent'), t('fixed.inviteSentBody'));
+        if (direct) Alert.alert(t('direct.added'), t('direct.addedBody'));
+        else Alert.alert(t('wizard.inviteSent'), t('fixed.inviteSentBody'));
       } else {
         router.replace(`/outing/${id}`);
       }
@@ -311,10 +391,12 @@ export default function NewOuting() {
         ...detailsInput,
         ...input,
       });
+      if (details.notes) await applyNotes(id);
+      if (repeat && whenDate) await applyRepeat(id);
       setTimer(null);
       setHideParticipants(false);
       setDuration(null);
-      setDetails({ title: '', description: '' });
+      setDetails({ title: '', description: '', notes: '' });
       qc.invalidateQueries({ queryKey: outingKeys.mine });
       qc.invalidateQueries({ queryKey: outingKeys.history });
       const invited = input.invitees.length > 0;
@@ -341,28 +423,36 @@ export default function NewOuting() {
         options={{
           // ✎ Ο τίτλος που έβαλε ο χρήστης αντικαθιστά το «Νέα έξοδος»
           title: details.title || t('wizard.newOuting'),
-          headerRight: () => <OutingDetailsButton filled={!!(details.title || details.description)} onPress={() => setDetailsOpen(true)} />,
+          headerRight: () => <OutingDetailsButton filled={!!(details.title || details.description || details.notes)} onPress={() => setDetailsOpen(true)} />,
         }}
       />
       <OutingDetailsSheet visible={detailsOpen} value={details} onClose={() => setDetailsOpen(false)} onSave={setDetails} />
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 120 }} keyboardShouldPersistTaps="handled">
-          <FoldLabel label={t('wizard.whatFor')} summary={activityTitle(t, o.activity, o.category)} open={whatOpen} onToggle={() => setWhatOpen((v) => !v)} />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} {...tapOutsideWhere}>
+        {/* Το κάτω κουμπί είναι κάτω από τη λίστα (όχι από πάνω της), άρα χωρίς κενό στο τέλος: scroll μόνο αν δεν χωράει */}
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 4, paddingBottom: 12 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <FoldLabel
+            first
+            label={t('wizard.whatFor')}
+            summary={activityTitle(t, o.activity, o.category)}
+            open={whatOpen}
+            onToggle={() => toggleSection('what')}
+          />
           {whatOpen ? (
-            <Row>
-              {ACTIVITIES.map((a) => (
-                <Chip
-                  key={a}
-                  label={`${ACTIVITY_EMOJI[a]} ${t(`activity.${a}`)}`}
-                  selected={o.activity === a}
-                  onPress={() => {
-                    if (a === o.activity) return hasCategories && setCategoryOpen(true);
-                    o.setActivity(a);
-                    if (categoriesFor(a).length) setCategoryOpen(true);
-                  }}
-                />
-              ))}
-            </Row>
+            // Ίδια κουτάκια με την αρχική
+            <ActivityTiles
+              selected={o.activity}
+              onPress={(a) => {
+                if (a === o.activity) return hasCategories && setCategoryOpen(true);
+                o.setActivity(a);
+                if (categoriesFor(a).length) setCategoryOpen(true);
+              }}
+            />
           ) : null}
           {whatOpen && hasCategories ? <CategoryDropdown activity={o.activity} value={o.category} onPress={() => setCategoryOpen(true)} /> : null}
           {categoryOpen ? (
@@ -378,7 +468,7 @@ export default function NewOuting() {
             />
           ) : null}
 
-          <FoldLabel label={t('wizard.city')} summary={t(`city.${o.city}`)} open={cityOpen} onToggle={() => setCityOpen((v) => !v)} />
+          <FoldLabel label={t('wizard.city')} summary={t(`city.${o.city}`)} open={cityOpen} onToggle={() => toggleSection('city')} />
           {cityOpen ? (
             <Row>
               {CITIES.map((ct) => (
@@ -387,53 +477,62 @@ export default function NewOuting() {
             </Row>
           ) : null}
 
-          <FoldLabel label={t('wizard.when')} summary={whenSummary} unset={!whenKey} open={whenOpen} onToggle={() => setWhenOpen((v) => !v)} />
+          <FoldLabel label={t('wizard.when')} summary={whenSummary} unset={!whenKey} open={whenOpen} onToggle={() => toggleSection('when')} />
           {whenOpen ? (
-            <Row>
-              <Chip label={t('wizard.now')} selected={whenKey === 'now'} onPress={() => toggleDay('now')} />
-              {/* Σήμερα / Αύριο: μόνο μέρα, χωρίς συγκεκριμένη ώρα */}
-              <Chip label={t('wizard.today')} selected={whenKey === 'today'} onPress={() => toggleDay('today')} />
-              {/* 🌙 Απόψε: σήμερα το βράδυ, χωρίς συγκεκριμένη ώρα */}
-              <Chip label={t('wizard.tonight')} selected={whenKey === 'tonight'} onPress={() => toggleDay('tonight')} />
-              <Chip label={t('wizard.tomorrow')} selected={whenKey === 'tomorrow'} onPress={() => toggleDay('tomorrow')} />
-              <InHoursChip
-                hours={hours}
-                selected={whenKey === 'hours'}
-                onSelect={(h) => {
-                  setHours(h);
-                  setWhenKey('hours');
-                  o.setDepartAt(inHours(new Date(), h).toISOString());
-                }}
-                onDeselect={() => {
-                  setWhenKey(null);
-                  o.setDepartAt(undefined);
-                }}
+            <View style={{ gap: 8 }}>
+              {/* Σήμερα | Αύριο | Σε Ν ώρες ▾ | 📅 Άλλη — ένα τμηματικό κουμπί */}
+              <Segmented
+                value={whenKey}
+                items={[
+                  { key: 'today', label: t('wizard.today') },
+                  { key: 'tomorrow', label: t('wizard.tomorrow') },
+                  {
+                    key: 'hours',
+                    label: '',
+                    node: (
+                      <InHoursChip
+                        bare
+                        hours={hours}
+                        selected={whenKey === 'hours'}
+                        onSelect={(h) => {
+                          setHours(h);
+                          setWhenKey('hours');
+                          o.setDepartAt(inHours(new Date(), h).toISOString());
+                        }}
+                        onDeselect={() => {
+                          setWhenKey(null);
+                          o.setDepartAt(undefined);
+                        }}
+                      />
+                    ),
+                  },
+                  { key: 'custom', label: customShort },
+                ]}
+                onPress={(k) => (k === 'custom' ? setCustomOpen(true) : toggleDay(k as 'today' | 'tomorrow'))}
               />
-              <Chip label={customLabel} selected={whenKey === 'custom'} onPress={() => setCustomOpen(true)} />
-              {favorite ? (
-                <Chip
-                  label={favoriteLabel}
-                  selected={whenKey === 'favorite'}
-                  onPress={() => {
-                    if (whenKey === 'favorite') {
-                      setWhenKey(null);
-                      o.setDepartAt(undefined);
-                      return;
-                    }
-                    setWhenKey('favorite');
-                    o.setDepartAt(favoriteIso());
-                  }}
-                />
+              {/* 🕘 Ώρα (για μέρα χωρίς ώρα) · 🔁 Επανάληψη */}
+              {showTimeChip || whenDate ? (
+                <Row>
+                  {showTimeChip ? <TimeChip label={timeChipLabel} set={whenKey === 'custom' && !!o.departAt} onPress={() => setTimeOpen(true)} /> : null}
+                  {whenDate ? <RepeatChip value={repeat} baseDate={whenDate} onChange={setRepeat} /> : null}
+                </Row>
               ) : null}
-            </Row>
+              {repeat?.rule === 'weekly' ? <WeekdayPicker days={repeat.days} onChange={(days) => setRepeat({ rule: 'weekly', days })} /> : null}
+              {repeat ? <Text style={{ color: c.muted, fontSize: typeScale.small }}>{t('repeat.hint')}</Text> : null}
+            </View>
           ) : null}
           <CustomWhenSheet
-            visible={customOpen}
+            visible={customOpen || timeOpen}
             initial={whenKey === 'custom' ? o.departAt : undefined}
-            initialDay={whenKey === 'custom' ? customDay : undefined}
-            onClose={() => setCustomOpen(false)}
+            initialDay={timeOpen ? meetDay : whenKey === 'custom' ? customDay : undefined}
+            startWithTime={timeOpen}
+            onClose={() => {
+              setCustomOpen(false);
+              setTimeOpen(false);
+            }}
             onConfirm={(v) => {
               setCustomOpen(false);
+              setTimeOpen(false);
               setWhenKey('custom');
               // Χωρίς ώρα → μόνο μέρα· αλλιώς συγκεκριμένη ώρα
               setCustomDay(v.day);
@@ -442,122 +541,38 @@ export default function NewOuting() {
           />
 
           {/* «Πού;» — δίκαιο σημείο (αλγόριθμος) · διαλέγω εγώ το μέρος · χωρίς μέρος */}
-          <FoldLabel
-            label={t('fixed.where')}
-            summary={placeMode === 'fair' ? `⚖️ ${t('fixed.fairTitle')}` : placeMode === 'fixed' ? `📍 ${t('fixed.title')}` : `🤝 ${t('fixed.noneTitle')}`}
-            open={whereOpen}
-            onToggle={() => setWhereOpen((v) => !v)}
-          />
-          {whereOpen ? (
-            <View style={{ gap: 8 }} accessibilityRole="radiogroup">
-              {(
-                [
-                  ['fair', '⚖️', t('fixed.fairTitle'), t('fixed.fairHint')],
-                  ['fixed', '📍', t('fixed.title'), t('fixed.hint')],
-                  ['none', '🤝', t('fixed.noneTitle'), t('fixed.noneHint')],
-                ] as const
-              ).map(([mode, icon, label, hint]) => (
-                <PlaceModeTile
-                  key={mode}
-                  icon={icon}
-                  label={label}
-                  hint={hint}
-                  selected={placeMode === mode}
-                  onPress={() => {
-                    setPlaceMode(mode);
-                    if (mode !== 'fixed') setVenue(undefined);
-                  }}
-                />
-              ))}
-            </View>
-          ) : null}
-
-          {/* Επιπλέον ρυθμίσεις — μαζεμένες· πάτημα → ανοίγουν από κάτω */}
-          <Pressable
-            onPress={() => setExtraOpen((v) => !v)}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: extraOpen }}
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              marginTop: 20,
-              paddingVertical: 12,
-              paddingHorizontal: 14,
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: c.border,
-              backgroundColor: pressed ? c.chip : c.card,
-            })}
-          >
-            <Ionicons name="options-outline" size={18} color={c.muted} />
-            <Body style={{ flex: 1, fontWeight: '600' }}>{t('wizard.extra')}</Body>
-            {!extraOpen && (timer || hideParticipants || duration) ? (
-              <Body style={{ color: c.primary, fontWeight: '600' }}>
-                {[timer ? `⏳ ${timerLabel(timer)}` : null, duration ? `⏱ ${durationLabel(t, duration, locale)}` : null, hideParticipants ? '🙈' : null]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Body>
-            ) : null}
-            <Ionicons name={extraOpen ? 'chevron-up' : 'chevron-down'} size={18} color={c.muted} />
-          </Pressable>
-          {extraOpen ? (
-            <View style={{ paddingTop: 12, paddingHorizontal: 4 }}>
-              <Body style={{ fontWeight: '600' }}>⏳ {t('timer.title')}</Body>
-              <Body muted style={{ marginTop: 2, marginBottom: 8, fontSize: 13 }}>
-                {t('timer.hint')}
-              </Body>
-              <TimerField value={timer} onPress={() => setTimerOpen(true)} />
-              {timer && !hasFriends ? (
-                <Body muted style={{ marginTop: 6, fontSize: 13 }}>
-                  ℹ️ {t('timer.needFriends')}
-                </Body>
-              ) : null}
-
-              <View
-                style={{
-                  height: 1,
-                  backgroundColor: c.border,
-                  marginVertical: 14,
-                }}
-              />
-              <Body style={{ fontWeight: '600' }}>⏱ {t('duration.title')}</Body>
-              <Body muted style={{ marginTop: 2, marginBottom: 8, fontSize: 13 }}>
-                {t('duration.hint')}
-              </Body>
-              <DurationField value={duration} onPress={() => setDurationOpen(true)} />
-
-              <View
-                style={{
-                  height: 1,
-                  backgroundColor: c.border,
-                  marginVertical: 14,
-                }}
-              />
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                <View style={{ flex: 1 }}>
-                  <Body style={{ fontWeight: '600' }}>🙈 {t('hidden.title')}</Body>
-                  <Body muted style={{ marginTop: 2, fontSize: 13 }}>
-                    {t('hidden.hint')}
-                  </Body>
-                </View>
-                <Switch
-                  value={hideParticipants}
-                  onValueChange={setHideParticipants}
-                  trackColor={{ true: c.primary, false: c.border }}
-                  thumbColor="#fff"
-                  // Στο web το react-native-web έχει δικά του props για τα χρώματα
-                  {...(Platform.OS === 'web'
-                    ? ({
-                        activeThumbColor: '#fff',
-                        activeTrackColor: c.primary,
-                      } as object)
-                    : {})}
-                  accessibilityLabel={t('hidden.title')}
-                />
+          <View {...tapInsideWhere}>
+            <FoldLabel
+              label={t('fixed.where')}
+              summary={placeMode === 'fair' ? `⚖️ ${t('fixed.fairTitle')}` : placeMode === 'fixed' ? `📍 ${t('fixed.title')}` : `🤝 ${t('fixed.noneTitle')}`}
+              open={whereOpen}
+              onToggle={() => toggleSection('where')}
+            />
+            {whereOpen ? (
+              <View style={{ gap: 8 }} accessibilityRole="radiogroup">
+                {(
+                  [
+                    ['fair', '⚖️', t('fixed.fairTitle'), t('fixed.fairHint')],
+                    ['fixed', '📍', t('fixed.title'), t('fixed.hint')],
+                    ['none', '🤝', t('fixed.noneTitle'), t('fixed.noneHint')],
+                  ] as const
+                ).map(([mode, icon, label, hint]) => (
+                  <PlaceModeTile
+                    key={mode}
+                    icon={icon}
+                    label={label}
+                    hint={hint}
+                    selected={placeMode === mode}
+                    onPress={() => {
+                      setPlaceMode(mode);
+                      if (mode !== 'fixed') setVenue(undefined);
+                    }}
+                  />
+                ))}
               </View>
-            </View>
-          ) : null}
+            ) : null}
+          </View>
+
           <DurationSheet
             visible={durationOpen}
             value={duration}
@@ -653,50 +668,137 @@ export default function NewOuting() {
               </Card>
             ))}
           <View style={{ gap: 8 }}>
-            {o.people.length < MAX_PARTICIPANTS ? (
-              // Μικρό, διακριτικό: προσθήκη ατόμου χωρίς λογαριασμό
-              <Pressable
-                onPress={() => o.addPerson()}
-                accessibilityRole="button"
-                style={({ pressed }) => ({
-                  alignSelf: 'flex-start',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                  paddingVertical: 6,
-                  paddingHorizontal: 12,
-                  borderRadius: 999,
-                  borderWidth: 1,
-                  borderColor: c.border,
-                  backgroundColor: pressed ? c.chip : 'transparent',
-                })}
-              >
-                <Ionicons name="add" size={16} color={c.text} />
-                <Body style={{ fontSize: 14, fontWeight: '600' }}>{t('wizard.addPerson')}</Body>
-              </Pressable>
-            ) : null}
-            {/* Πρόσκληση: φίλοι & ομάδα δίπλα-δίπλα — ανοίγουν pop-up */}
+            {/* Πρόσκληση: φίλοι & ομάδα (pop-up με αναζήτηση) · δεξιά προσθήκη ατόμου χειροκίνητα */}
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <InviteTile
-                icon="people"
-                label={t('wizard.inviteFriends')}
-                hint={me ? t('wizard.inviteFriendsHint') : t('wizard.signInToInvite')}
-                onPress={() => setPickerOpen('friends')}
-              />
-              <InviteTile
-                icon="people-circle"
-                label={t('wizard.inviteGroupShort')}
-                hint={me ? t('wizard.inviteGroupHint') : t('wizard.signInToInvite')}
-                onPress={() => setPickerOpen('groups')}
-              />
+              <InviteTile icon="people" label={t('wizard.inviteFriends')} onPress={() => setPickerOpen('friends')} />
+              <InviteTile icon="people-circle" label={t('wizard.inviteGroupShort')} onPress={() => setPickerOpen('groups')} />
+              <InviteTile icon="person-add-outline" label={t('wizard.addPerson')} onPress={() => o.addPerson()} />
             </View>
+            {!me ? (
+              <Body muted style={{ fontSize: 12 }}>
+                {t('wizard.signInToInvite')}
+              </Body>
+            ) : null}
 
             {/* Όσοι προσκλήθηκαν (φίλοι & ομάδες), με − για αφαίρεση */}
-            <InvitedList me={me} fixed={fixedPlace} onEdit={setPickerOpen} />
+            <InvitedList me={me} fixed={fixedPlace} onEdit={setPickerOpen} onPeek={setInvitedPeek} />
 
             {/* Έντονο: φέρνει νέους χρήστες */}
             <Button title={copied ? t('wizard.inviteCopied') : t('wizard.inviteToApp')} onPress={invite} />
           </View>
+          {/* Επιπλέον ρυθμίσεις — μαζεμένες· πάτημα → ανοίγουν από κάτω */}
+          <Pressable
+            onPress={() => toggleSection('extra')}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: extraOpen }}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              marginTop: 20,
+              paddingVertical: 12,
+              paddingHorizontal: 14,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: c.border,
+              backgroundColor: pressed ? c.chip : c.card,
+            })}
+          >
+            <Ionicons name="options-outline" size={18} color={c.muted} />
+            <Body style={{ flex: 1, fontWeight: '600' }}>{t('wizard.extra')}</Body>
+            {!extraOpen && (timer || hideParticipants || duration || direct) ? (
+              <Body style={{ color: c.primary, fontWeight: '600' }}>
+                {[
+                  direct ? '✅' : null,
+                  timer && !direct ? `⏳ ${timerLabel(timer)}` : null,
+                  duration ? `⏱ ${durationLabel(t, duration, locale)}` : null,
+                  hideParticipants ? '🙈' : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Body>
+            ) : null}
+            <Ionicons name={extraOpen ? 'chevron-up' : 'chevron-down'} size={18} color={c.muted} />
+          </Pressable>
+          {extraOpen ? (
+            <View style={{ paddingTop: 12, paddingHorizontal: 4 }}>
+              {/* ✅ Βάλε τους κατευθείαν — μόνο «Διαλέγω εγώ» / «Χωρίς μέρος» με φίλους */}
+              {canDirect ? (
+                <>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                    <View style={{ flex: 1 }}>
+                      <Body style={{ fontWeight: '600' }}>✅ {t('direct.title')}</Body>
+                      <Body muted style={{ marginTop: 2, fontSize: 13 }}>
+                        {t('direct.hint')}
+                      </Body>
+                    </View>
+                    <Switch
+                      value={directAdd}
+                      onValueChange={setDirectAdd}
+                      trackColor={{ true: c.primary, false: c.border }}
+                      thumbColor="#fff"
+                      {...(Platform.OS === 'web' ? ({ activeThumbColor: '#fff', activeTrackColor: c.primary } as object) : {})}
+                      accessibilityLabel={t('direct.title')}
+                    />
+                  </View>
+                  <View style={{ height: 1, backgroundColor: c.border, marginVertical: 14 }} />
+                </>
+              ) : null}
+              <Body style={{ fontWeight: '600', opacity: direct ? 0.45 : 1 }}>⏳ {t('timer.title')}</Body>
+              <Body muted style={{ marginTop: 2, marginBottom: 8, fontSize: 13 }}>
+                {direct ? t('direct.noTimer') : t('timer.hint')}
+              </Body>
+              {!direct ? <TimerField value={timer} onPress={() => setTimerOpen(true)} /> : null}
+              {timer && !hasFriends ? (
+                <Body muted style={{ marginTop: 6, fontSize: 13 }}>
+                  ℹ️ {t('timer.needFriends')}
+                </Body>
+              ) : null}
+
+              <View
+                style={{
+                  height: 1,
+                  backgroundColor: c.border,
+                  marginVertical: 14,
+                }}
+              />
+              <Body style={{ fontWeight: '600' }}>⏱ {t('duration.title')}</Body>
+              <Body muted style={{ marginTop: 2, marginBottom: 8, fontSize: 13 }}>
+                {t('duration.hint')}
+              </Body>
+              <DurationField value={duration} onPress={() => setDurationOpen(true)} />
+
+              <View
+                style={{
+                  height: 1,
+                  backgroundColor: c.border,
+                  marginVertical: 14,
+                }}
+              />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <Body style={{ fontWeight: '600' }}>🙈 {t('hidden.title')}</Body>
+                  <Body muted style={{ marginTop: 2, fontSize: 13 }}>
+                    {t('hidden.hint')}
+                  </Body>
+                </View>
+                <Switch
+                  value={hideParticipants}
+                  onValueChange={setHideParticipants}
+                  trackColor={{ true: c.primary, false: c.border }}
+                  thumbColor="#fff"
+                  // Στο web το react-native-web έχει δικά του props για τα χρώματα
+                  {...(Platform.OS === 'web'
+                    ? ({
+                        activeThumbColor: '#fff',
+                        activeTrackColor: c.primary,
+                      } as object)
+                    : {})}
+                  accessibilityLabel={t('hidden.title')}
+                />
+              </View>
+            </View>
+          ) : null}
         </ScrollView>
 
         {/* Κάτω κουμπί:
@@ -707,17 +809,17 @@ export default function NewOuting() {
           placeMode === 'none' || venue ? (
             <View
               style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                bottom: 0,
                 padding: 16,
                 gap: 8,
                 backgroundColor: c.bg,
               }}
             >
               {me ? (
-                <Button title={hasFriends ? t('wizard.sendInvite') : t('wizard.createOuting')} onPress={saveFixed} loading={saving} />
+                <Button
+                  title={hasFriends ? (direct ? t('direct.addThem') : t('wizard.sendInvite')) : t('wizard.createOuting')}
+                  onPress={saveFixed}
+                  loading={saving}
+                />
               ) : (
                 <Body muted style={{ textAlign: 'center' }}>
                   {t('wizard.signInToCreate')}
@@ -728,10 +830,6 @@ export default function NewOuting() {
         ) : hasFriends || readyToFind ? (
           <View
             style={{
-              position: 'absolute',
-              left: 0,
-              right: 0,
-              bottom: 0,
               padding: 16,
               gap: 8,
               backgroundColor: c.bg,
@@ -752,6 +850,7 @@ export default function NewOuting() {
             )}
           </View>
         ) : null}
+        <InvitedPeek me={me} visible={invitedPeek} />
       </KeyboardAvoidingView>
 
       <FriendsPopup visible={pickerOpen === 'friends'} me={me} onClose={() => setPickerOpen(null)} />
@@ -761,7 +860,99 @@ export default function NewOuting() {
 }
 
 /** Τίτλος ενότητας που ανοιγοκλείνει: όνομα αριστερά, τρέχουσα επιλογή + βελάκι δεξιά */
-function FoldLabel({ label, summary, unset, open, onToggle }: { label: string; summary: string; unset?: boolean; open: boolean; onToggle: () => void }) {
+/** Τμηματικό κουμπί (μία επιλογή): Σήμερα | Αύριο | Σε Ν ώρες ▾ | 📅 */
+function Segmented<K extends string>({
+  items,
+  value,
+  onPress,
+}: {
+  /** node: δικό του περιεχόμενο (π.χ. «Σε 1 ώρα ▾» με dropdown) */
+  items: { key: K; label: string; node?: ReactNode }[];
+  value: string | null;
+  onPress: (k: K) => void;
+}) {
+  const c = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', backgroundColor: c.chip, borderRadius: 999, padding: 3 }} accessibilityRole="radiogroup">
+      {items.map((it) => {
+        const on = it.key === value;
+        if (it.node)
+          return (
+            <View key={it.key} style={{ flex: 1.25 }}>
+              {it.node}
+            </View>
+          );
+        return (
+          <Pressable
+            key={it.key}
+            onPress={() => onPress(it.key)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: on }}
+            style={({ pressed }) => ({
+              flex: 1,
+              alignItems: 'center',
+              paddingVertical: 7,
+              paddingHorizontal: 4,
+              borderRadius: 999,
+              backgroundColor: on ? c.primary : pressed ? c.border : 'transparent',
+            })}
+          >
+            <Text
+              style={{ color: on ? c.primaryText : c.text, fontWeight: on ? '700' : '500', fontSize: 14 }}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.8}
+            >
+              {it.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** «🕘 Ώρα» / «🕘 21:00» — ανοίγει το ημερολόγιο στη μέρα που διάλεξες, με ώρα */
+function TimeChip({ label, set, onPress }: { label: string; set: boolean; onPress: () => void }) {
+  const c = useTheme();
+  const fg = set ? c.primaryText : c.text;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        borderRadius: 999,
+        paddingVertical: 7,
+        paddingHorizontal: 12,
+        backgroundColor: set ? c.primary : c.chip,
+        opacity: pressed ? 0.7 : 1,
+      })}
+    >
+      <Ionicons name="time-outline" size={16} color={fg} />
+      <Text style={{ color: fg, fontWeight: set ? '600' : '400', fontSize: typeScale.small }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function FoldLabel({
+  first,
+  label,
+  summary,
+  unset,
+  open,
+  onToggle,
+}: {
+  /** Η πρώτη ενότητα: χωρίς μεγάλο κενό από πάνω */
+  first?: boolean;
+  label: string;
+  summary: string;
+  unset?: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
   const c = useTheme();
   return (
     <Pressable
@@ -773,7 +964,7 @@ function FoldLabel({ label, summary, unset, open, onToggle }: { label: string; s
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
-        marginTop: space.xl,
+        marginTop: first ? space.md : space.xl,
         marginBottom: open ? space.sm : 0,
         opacity: pressed ? 0.7 : 1,
       })}
@@ -840,9 +1031,10 @@ function MyStart({
   return (
     <>
       <Label>{t(optional ? 'wizard.myStartOptional' : 'wizard.myStart')}</Label>
-      <Card>
+      {/* Πιο «σφιχτή» κάρτα: λιγότερο κενό γύρω γύρω */}
+      <Card style={{ paddingVertical: 4, paddingHorizontal: 12 }}>
         {optional ? (
-          <ToggleLabel label={t('wizard.myFrom')} value={on} onChange={onToggle} />
+          <ToggleLabel first label={t('wizard.myFrom')} value={on} onChange={onToggle} />
         ) : (
           <Body style={{ fontWeight: '600', marginBottom: 6 }}>{t('wizard.myFrom')}</Body>
         )}
@@ -969,7 +1161,10 @@ function ToggleLabel({
   disabled,
   onChange,
   extra,
+  first,
 }: {
+  /** Πρώτη γραμμή μέσα σε κάρτα: χωρίς κενό από πάνω */
+  first?: boolean;
   label: string;
   value: boolean;
   disabled?: boolean;
@@ -983,8 +1178,8 @@ function ToggleLabel({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        marginTop: 12,
-        marginBottom: 6,
+        marginTop: first ? 0 : 12,
+        marginBottom: first && !value ? 0 : 6,
         opacity: disabled ? 0.45 : 1,
       }}
     >
@@ -1010,6 +1205,8 @@ function ToggleLabel({
               activeTrackColor: c.primary,
             } as object)
           : {})}
+        // Μέσα σε «σφιχτή» κάρτα: λίγο μικρότερος διακόπτης (στο Android ο διακόπτης έχει από μόνος του ψηλό περιθώριο)
+        style={first ? { transform: [{ scale: 0.85 }], marginVertical: Platform.OS === 'web' ? 0 : -8 } : undefined}
         accessibilityLabel={label}
       />
     </View>
@@ -1072,28 +1269,38 @@ function InviteTile({
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       style={({ pressed }) => ({
-        flex: 1,
+        // Πλάτος ανάλογο του κειμένου (το «Χειροκίνητα» παίρνει περισσότερο), ο υπόλοιπος χώρος μοιράζεται
+        flexGrow: 1,
+        flexShrink: 1,
+        flexBasis: 'auto',
+        flexDirection: 'row',
         alignItems: 'center',
-        gap: 4,
-        paddingVertical: 14,
-        paddingHorizontal: 8,
-        borderRadius: 14,
+        justifyContent: 'center',
+        gap: 5,
+        paddingVertical: 9,
+        paddingHorizontal: 6,
+        borderRadius: 12,
         borderWidth: 1.5,
         borderColor: disabled ? c.border : c.primary,
         borderStyle: disabled ? 'dashed' : 'solid',
         backgroundColor: pressed ? c.chip : c.card,
       })}
     >
-      <Ionicons name={icon} size={28} color={disabled ? c.muted : c.primary} />
-      <Body
+      <Ionicons name={icon} size={18} color={disabled ? c.muted : c.primary} />
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
         style={{
+          flexShrink: 1,
           fontWeight: '700',
+          fontSize: 14,
           textAlign: 'center',
           color: disabled ? c.muted : c.text,
         }}
       >
         {label}
-      </Body>
+      </Text>
       {hint ? (
         <Body muted style={{ fontSize: 12, textAlign: 'center' }}>
           {hint}
@@ -1135,6 +1342,7 @@ function FriendsPopup({ visible, me, onClose }: { visible: boolean; me?: string;
       title={`👥 ${t('wizard.inviteFriends')}`}
       loading={!!me && q.isLoading}
       emptyText={me ? t('invite.noFriends') : t('wizard.signInToInvite')}
+      searchPlaceholder={t('invite.searchFriends')}
       items={friends.map((f) => ({
         id: f.id,
         title: f.display_name,
@@ -1155,42 +1363,128 @@ function FriendsPopup({ visible, me, onClose }: { visible: boolean; me?: string;
   );
 }
 
-/** Pop-up «Ομάδα»: πάνω οι ομάδες με +, κάτω η πρόσκληση με − */
+/**
+ * Pop-up «Ομάδα»: πάνω οι ομάδες με +, κάτω η πρόσκληση με −.
+ * Πάτημα στο όνομα μιας ομάδας → τα μέλη της, για να καλέσεις μόνο όσους θέλεις (π.χ. 5 από τους 10).
+ */
 function GroupsPopup({ visible, me, onClose }: { visible: boolean; me?: string; onClose: () => void }) {
   const { t } = useTranslation();
   const o = useOuting();
   const q = useMyGroups(me);
   const groups = q.data ?? [];
+  // Ομάδα → ποια μέλη καλούνται (λείπει = όλα)
+  const [subsets, setSubsets] = useState<Record<string, string[]>>({});
+  const [membersOf, setMembersOf] = useState<{ id: string; picked: string[]; setPicked: (ids: string[]) => void } | null>(null);
+
+  // Κάθε άνοιγμα: από τις ήδη προσκεκλημένες ομάδες (μερικώς ή ολόκληρες)
+  useEffect(() => {
+    if (!visible) return;
+    const next: Record<string, string[]> = {};
+    for (const g of o.invitedGroups) {
+      const full = groups.find((x) => x.id === g.id);
+      if (full && g.members.length < full.members.length) next[g.id] = g.members.map((m) => m.id);
+    }
+    setSubsets(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
+
+  const membersLine = (g: FriendGroup) => {
+    if (!g.members.length) return t('invite.emptyGroup');
+    const sub = subsets[g.id];
+    const names = g.members.filter((m) => !sub || sub.includes(m.id)).map((m) => m.display_name);
+    return sub ? `${t('invite.someOf', { count: sub.length, total: g.members.length })} · ${names.join(', ')}` : names.join(', ');
+  };
+  const group = membersOf ? groups.find((g) => g.id === membersOf.id) : undefined;
+
   return (
-    <InvitePicker
-      visible={visible}
-      title={`👪 ${t('wizard.inviteGroupShort')}`}
-      loading={!!me && q.isLoading}
-      emptyText={me ? t('invite.noGroups') : t('wizard.signInToInvite')}
-      items={groups.map((g) => ({
-        id: g.id,
-        title: g.name,
-        subtitle: g.members.length ? g.members.map((m) => m.display_name).join(', ') : t('invite.emptyGroup'),
-        emoji: '👪',
-      }))}
-      selected={o.invitedGroups.map((g) => g.id)}
-      onClose={onClose}
-      onConfirm={(ids) => {
-        o.setInvites(
-          directFriends(o.people),
-          groups.filter((g) => ids.includes(g.id)),
-          me,
-        );
-        onClose();
-      }}
-    />
+    <>
+      <InvitePicker
+        visible={visible}
+        title={`👪 ${t('wizard.inviteGroupShort')}`}
+        loading={!!me && q.isLoading}
+        emptyText={me ? t('invite.noGroups') : t('wizard.signInToInvite')}
+        searchPlaceholder={t('invite.searchGroups')}
+        items={groups.map((g) => ({ id: g.id, title: g.name, subtitle: membersLine(g), emoji: '👪' }))}
+        selected={o.invitedGroups.map((g) => g.id)}
+        onItemPress={(id, picked, setPicked) => setMembersOf({ id, picked, setPicked })}
+        onClose={onClose}
+        onConfirm={(ids) => {
+          o.setInvites(
+            directFriends(o.people),
+            groups
+              .filter((g) => ids.includes(g.id))
+              .map((g) => (subsets[g.id] ? { ...g, members: g.members.filter((m) => subsets[g.id]!.includes(m.id)) } : g)),
+            me,
+          );
+          onClose();
+        }}
+      />
+      {/* Μέλη μιας ομάδας: + όσους θέλεις */}
+      <InvitePicker
+        visible={visible && !!group}
+        title={`👪 ${group?.name ?? ''}`}
+        emptyText={t('invite.noMembers')}
+        searchPlaceholder={t('invite.searchMembers')}
+        items={(group?.members ?? []).map((m) => ({ id: m.id, title: m.display_name, subtitle: m.username ? `@${m.username}` : undefined, emoji: '👤' }))}
+        // Ήδη επιλεγμένη ομάδα: όσα μέλη καλούνται τώρα (όλα αν δεν έχει περιοριστεί) · αλλιώς κανένα
+        selected={group && membersOf?.picked.includes(group.id) ? (subsets[group.id] ?? group.members.map((m) => m.id)) : []}
+        onClose={() => setMembersOf(null)}
+        onConfirm={(ids) => {
+          if (group && membersOf) {
+            const all = ids.length === group.members.length;
+            setSubsets(({ [group.id]: _, ...rest }) => (ids.length && !all ? { ...rest, [group.id]: ids } : rest));
+            const others = membersOf.picked.filter((x) => x !== group.id);
+            membersOf.setPicked(ids.length ? [...others, group.id] : others);
+          }
+          setMembersOf(null);
+        }}
+      />
+    </>
   );
 }
 
 /** Λίστα προσκεκλημένων κάτω από τα κουμπιά: ομάδες (με τα μέλη) και μεμονωμένοι φίλοι, με − */
-function InvitedList({ me, fixed, onEdit }: { me?: string; fixed?: boolean; onEdit: (which: 'friends' | 'groups') => void }) {
+/**
+ * Όλη η λίστα των προσκεκλημένων, όσο κρατάς πατημένο. Επικάλυψη μέσα στην οθόνη (όχι Modal, που θα «έκλεβε»
+ * το άγγιγμα και θα έκλεινε αμέσως) και χωρίς pointerEvents — το άφημα του δαχτύλου πάει στη λίστα από κάτω.
+ */
+function InvitedPeek({ me, visible }: { me?: string; visible: boolean }) {
   const { t } = useTranslation();
   const c = useTheme();
+  const { rows, total } = useInvitedRows(me);
+  if (!visible || !rows.length) return null;
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center', padding: space.xl }}>
+      <BlurBackdrop inPage inPageOverlay="rgba(0,0,0,0.45)" />
+      <View style={{ backgroundColor: c.card, borderRadius: 16, padding: space.lg, maxHeight: '85%', width: '100%', maxWidth: 420, alignSelf: 'center' }}>
+        <Body style={{ fontWeight: '700', marginBottom: 6 }}>{t('invite.invited', { count: total })}</Body>
+        <View style={{ overflow: 'hidden', flexShrink: 1 }}>
+          {rows.map((r) => (
+            <View key={r.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 7 }}>
+              {r.avatar}
+              <View style={{ flex: 1 }}>
+                <Body style={{ fontWeight: '600' }}>{r.title}</Body>
+                {r.subtitle ? (
+                  <Body muted style={{ fontSize: 12 }}>
+                    {r.subtitle}
+                  </Body>
+                ) : null}
+              </View>
+            </View>
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** Λίστα «Προσκεκλημένοι»: ύψος γραμμής και πόσες φαίνονται πριν το scroll */
+const INVITED_ROW_H = 50;
+const INVITED_VISIBLE = 4;
+
+/** Οι προσκεκλημένοι ως γραμμές: πρώτα οι ομάδες (με τα μέλη), μετά οι μεμονωμένοι φίλοι */
+function useInvitedRows(me?: string) {
+  const { t } = useTranslation();
   const o = useOuting();
   const direct = o.people.filter((p) => p.userId && !p.isMe && p.direct);
   // Φωτογραφίες προφίλ: από τη λίστα φίλων (και τα μέλη των ομάδων)
@@ -1198,8 +1492,6 @@ function InvitedList({ me, fixed, onEdit }: { me?: string; fixed?: boolean; onEd
   const avatars = new Map<string, string | null | undefined>();
   for (const f of acceptedFriends(friendsQ.data, me)) avatars.set(f.id, f.avatar_url);
   for (const g of o.invitedGroups) for (const m of g.members) if (!avatars.get(m.id)) avatars.set(m.id, m.avatar_url);
-  if (!direct.length && !o.invitedGroups.length) return null;
-
   const rows = [
     ...o.invitedGroups.map((g) => ({
       key: `g:${g.id}`,
@@ -1229,50 +1521,91 @@ function InvitedList({ me, fixed, onEdit }: { me?: string; fixed?: boolean; onEd
     })),
   ];
   const total = o.people.filter((p) => p.userId && !p.isMe).length;
+  return { rows, total };
+}
+
+function InvitedList({
+  me,
+  fixed,
+  onEdit,
+  onPeek,
+}: {
+  me?: string;
+  fixed?: boolean;
+  onEdit: (which: 'friends' | 'groups') => void;
+  /** Παρατεταμένο πάτημα → true (pop-up με όλη τη λίστα) · άφημα → false */
+  onPeek: (on: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const c = useTheme();
+  const { rows, total } = useInvitedRows(me);
+  const [atEnd, setAtEnd] = useState(false);
+  if (!rows.length) return null;
+  const hold = { onLongPress: () => onPeek(true), onPressOut: () => onPeek(false), delayLongPress: 350 };
 
   return (
-    <Card style={{ marginBottom: 0 }}>
-      <Body style={{ fontWeight: '700', marginBottom: 4 }}>{t('invite.invited', { count: total })}</Body>
-      {rows.map((r) => (
-        <View
-          key={r.key}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-            paddingVertical: 6,
-          }}
+    <Pressable {...hold} accessibilityHint={t('invite.holdToSee')}>
+      <Card style={{ marginBottom: 0 }}>
+        <Body style={{ fontWeight: '700', marginBottom: 4 }}>{t('invite.invited', { count: total })}</Body>
+        {/* Ως 5 γραμμές (πρώτα οι ομάδες, μετά οι φίλοι)· οι υπόλοιποι με scroll μέσα στο πλαίσιο */}
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          style={[{ maxHeight: INVITED_ROW_H * INVITED_VISIBLE, flexGrow: 0 }, Platform.OS === 'web' ? ({ overscrollBehavior: 'contain' } as object) : null]}
+          nestedScrollEnabled
+          persistentScrollbar
+          onScroll={(e) => setAtEnd(e.nativeEvent.contentOffset.y + e.nativeEvent.layoutMeasurement.height >= e.nativeEvent.contentSize.height - 4)}
+          scrollEventThrottle={50}
         >
-          {r.avatar}
-          <Pressable style={{ flex: 1 }} onPress={() => onEdit(r.edit)} accessibilityRole="button">
-            <Body style={{ fontWeight: '600' }}>{r.title}</Body>
-            {r.subtitle ? (
-              <Body muted style={{ fontSize: 12 }}>
-                {r.subtitle}
-              </Body>
-            ) : null}
-          </Pressable>
-          <Pressable
-            onPress={r.remove}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={`${t('invite.remove')}: ${r.title}`}
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 16,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: c.chip,
-            }}
-          >
-            <Ionicons name="remove" size={20} color={c.danger} />
-          </Pressable>
-        </View>
-      ))}
-      <Body muted style={{ fontSize: 12, marginTop: 4 }}>
-        {t(fixed ? 'invite.fixedNote' : 'invite.declareNote')}
-      </Body>
-    </Card>
+          {rows.map((r) => (
+            <View
+              key={r.key}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                height: INVITED_ROW_H,
+              }}
+            >
+              {r.avatar}
+              <Pressable style={{ flex: 1 }} onPress={() => onEdit(r.edit)} {...hold} accessibilityRole="button">
+                <Text style={{ fontWeight: '600', color: c.text }} numberOfLines={1}>
+                  {r.title}
+                </Text>
+                {r.subtitle ? (
+                  <Text style={{ fontSize: 12, color: c.muted }} numberOfLines={1}>
+                    {r.subtitle}
+                  </Text>
+                ) : null}
+              </Pressable>
+              <Pressable
+                onPress={r.remove}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`${t('invite.remove')}: ${r.title}`}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 16,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: c.chip,
+                }}
+              >
+                <Ionicons name="remove" size={20} color={c.danger} />
+              </Pressable>
+            </View>
+          ))}
+        </ScrollView>
+        {rows.length > INVITED_VISIBLE && !atEnd ? (
+          <Body muted style={{ fontSize: 12, marginTop: 2 }}>
+            ↓ {t('invite.moreBelow', { count: rows.length - INVITED_VISIBLE })}
+          </Body>
+        ) : null}
+        <Body muted style={{ fontSize: 12, marginTop: 4 }}>
+          {t(fixed ? 'invite.fixedNote' : 'invite.declareNote')}
+        </Body>
+      </Card>
+    </Pressable>
   );
 }
